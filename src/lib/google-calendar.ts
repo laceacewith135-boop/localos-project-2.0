@@ -1,0 +1,227 @@
+import {
+  GoogleAuthProvider,
+  type User,
+  onAuthStateChanged,
+  signInWithPopup,
+} from 'firebase/auth';
+import { auth } from './firebase';
+
+export const GOOGLE_CALENDAR_SCOPES = [
+  'https://www.googleapis.com/auth/calendar.events',
+] as const;
+
+export interface GoogleCalendarEvent {
+  id: string;
+  summary: string;
+  description?: string;
+  start: {
+    dateTime?: string;
+    date?: string;
+    timeZone?: string;
+  };
+  end: {
+    dateTime?: string;
+    date?: string;
+    timeZone?: string;
+  };
+  htmlLink?: string;
+  location?: string;
+  status?: string;
+  attendees?: Array<{ email: string; displayName?: string; responseStatus?: string }>;
+}
+
+export interface GoogleCalendarProfile {
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+}
+
+// In-memory access token cache (NEVER persisted to localStorage/sessionStorage)
+let cachedAccessToken: string | null = null;
+let cachedGoogleUser: GoogleCalendarProfile | null = null;
+
+// Clear cached token on sign-out
+onAuthStateChanged(auth, (user) => {
+  if (!user) {
+    cachedAccessToken = null;
+    cachedGoogleUser = null;
+  } else if (cachedAccessToken && !cachedGoogleUser) {
+    cachedGoogleUser = {
+      email: user.email,
+      displayName: user.displayName,
+      photoURL: user.photoURL,
+    };
+  }
+});
+
+export function getGoogleCalendarAccessToken(): string | null {
+  return cachedAccessToken;
+}
+
+export function getGoogleCalendarProfile(): GoogleCalendarProfile | null {
+  return cachedGoogleUser;
+}
+
+export function disconnectGoogleCalendar(): void {
+  cachedAccessToken = null;
+  cachedGoogleUser = null;
+}
+
+export async function signInWithGoogleCalendar(): Promise<{
+  user: User;
+  accessToken: string;
+}> {
+  const provider = new GoogleAuthProvider();
+  GOOGLE_CALENDAR_SCOPES.forEach((scope) => {
+    provider.addScope(scope);
+  });
+  // Force consent screen if needed to ensure fresh access token with calendar.events
+  provider.setCustomParameters({
+    access_type: 'offline',
+    prompt: 'consent',
+  });
+
+  const result = await signInWithPopup(auth, provider);
+  const credential = GoogleAuthProvider.credentialFromResult(result);
+
+  if (!credential?.accessToken) {
+    throw new Error('Could not obtain Google Calendar access token. Please grant calendar permissions.');
+  }
+
+  cachedAccessToken = credential.accessToken;
+  cachedGoogleUser = {
+    email: result.user.email,
+    displayName: result.user.displayName,
+    photoURL: result.user.photoURL,
+  };
+
+  return {
+    user: result.user,
+    accessToken: cachedAccessToken,
+  };
+}
+
+export async function fetchGoogleCalendarEvents(
+  accessToken: string,
+  timeMin?: string,
+  timeMax?: string,
+): Promise<GoogleCalendarEvent[]> {
+  const params = new URLSearchParams({
+    singleEvents: 'true',
+    orderBy: 'startTime',
+    maxResults: '250',
+  });
+
+  if (timeMin) params.set('timeMin', timeMin);
+  if (timeMax) params.set('timeMax', timeMax);
+
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`,
+    {
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        Accept: 'application/json',
+      },
+    },
+  );
+
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    cachedGoogleUser = null;
+    throw new Error('Google Calendar authorization expired. Please sign in with Google again.');
+  }
+
+  if (!res.ok) {
+    const errorText = await res.text().catch(() => '');
+    throw new Error(`Google Calendar API returned error (${res.status}): ${errorText.slice(0, 160)}`);
+  }
+
+  const data = (await res.json()) as { items?: GoogleCalendarEvent[] };
+  return (data.items || []).filter(
+    (e) => e.status !== 'cancelled' && (e.start?.dateTime || e.start?.date),
+  );
+}
+
+export async function createGoogleCalendarEvent(
+  accessToken: string,
+  payload: {
+    title: string;
+    description?: string;
+    startsAt: string;
+    endsAt: string;
+    location?: string;
+    attendees?: string[];
+  },
+): Promise<GoogleCalendarEvent> {
+  const body = {
+    summary: payload.title,
+    description: payload.description || 'Created via LocalGrowth OS Agency Calendar',
+    start: {
+      dateTime: new Date(payload.startsAt).toISOString(),
+    },
+    end: {
+      dateTime: new Date(payload.endsAt).toISOString(),
+    },
+    location: payload.location || '',
+    attendees: payload.attendees?.filter(Boolean).map((email) => ({ email })),
+    reminders: {
+      useDefault: false,
+      overrides: [
+        { method: 'popup', minutes: 30 },
+        { method: 'email', minutes: 60 },
+      ],
+    },
+  };
+
+  const res = await fetch(
+    'https://www.googleapis.com/calendar/v3/calendars/primary/events',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify(body),
+    },
+  );
+
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    cachedGoogleUser = null;
+    throw new Error('Google Calendar authorization expired. Please sign in again.');
+  }
+
+  if (!res.ok) {
+    const errorText = await res.text().catch(() => '');
+    throw new Error(`Failed to create Google Calendar event: ${errorText.slice(0, 160)}`);
+  }
+
+  return (await res.json()) as GoogleCalendarEvent;
+}
+
+export async function deleteGoogleCalendarEvent(
+  accessToken: string,
+  eventId: string,
+): Promise<void> {
+  const res = await fetch(
+    `https://www.googleapis.com/calendar/v3/calendars/primary/events/${encodeURIComponent(eventId)}`,
+    {
+      method: 'DELETE',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+      },
+    },
+  );
+
+  if (res.status === 401) {
+    cachedAccessToken = null;
+    cachedGoogleUser = null;
+    throw new Error('Google Calendar authorization expired. Please sign in again.');
+  }
+
+  if (!res.ok && res.status !== 404) {
+    const errorText = await res.text().catch(() => '');
+    throw new Error(`Failed to delete Google Calendar event: ${errorText.slice(0, 160)}`);
+  }
+}

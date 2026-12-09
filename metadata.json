@@ -1,0 +1,8 @@
+{
+  "name": "LocalGrowth OS",
+  "description": "Self-hosted all-in-one marketing agency operating system for local service businesses.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
