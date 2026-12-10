@@ -2,6 +2,7 @@ import { Calendar, CheckCircle2, Plus, Share2, Sparkles, Trash2, X } from 'lucid
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, KpiMetricCard, PageHeader, SkeletonCards } from './ui/Primitives';
 
 type SocialPlatform = 'GOOGLE_BUSINESS_PROFILE' | 'FACEBOOK' | 'INSTAGRAM' | 'LINKEDIN';
 type PostStatus = 'DRAFT' | 'SCHEDULED' | 'PUBLISHED';
@@ -186,35 +187,32 @@ export function SocialView({ activeOrg, activeRole, onNotify }: SocialViewProps)
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Social Media & GBP Updates</h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Plan, draft, and schedule Google Business Profile posts and local social updates across client accounts.
-          </p>
-        </div>
-
-        {canWrite && (
-          <div className="flex flex-wrap items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleSeedTemplates}
-              className="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-              Starter Post Templates
-            </button>
-            <button
-              type="button"
-              onClick={() => setModalOpen(true)}
-              className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Schedule Post
-            </button>
-          </div>
-        )}
-      </div>
+      <PageHeader
+        title="Social Media & GBP Updates"
+        subtitle="Plan, draft, and schedule Google Business Profile posts and local social updates across client accounts."
+        actions={
+          canWrite ? (
+            <>
+              <button
+                type="button"
+                onClick={handleSeedTemplates}
+                className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                <span>Starter Post Templates</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalOpen(true)}
+                className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Schedule Post</span>
+              </button>
+            </>
+          ) : undefined
+        }
+      />
 
       {/* Honest publishing scope banner */}
       <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-700">
@@ -225,30 +223,10 @@ export function SocialView({ activeOrg, activeRole, onNotify }: SocialViewProps)
       {/* Stats */}
       {data && (
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="text-xs text-slate-500">Total Posts</div>
-            <div className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
-              {data.stats.total}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="text-xs text-slate-500">Scheduled Queue</div>
-            <div className="mt-1.5 text-2xl font-bold text-blue-700 tabular-nums">
-              {data.stats.scheduled}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="text-xs text-slate-500">Published</div>
-            <div className="mt-1.5 text-2xl font-bold text-emerald-700 tabular-nums">
-              {data.stats.published}
-            </div>
-          </div>
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="text-xs text-slate-500">Drafts</div>
-            <div className="mt-1.5 text-2xl font-bold text-slate-700 tabular-nums">
-              {data.stats.drafts}
-            </div>
-          </div>
+          <KpiMetricCard label="Total Posts" value={data.stats.total} />
+          <KpiMetricCard label="Scheduled Queue" value={data.stats.scheduled} tone="accent" />
+          <KpiMetricCard label="Published" value={data.stats.published} tone="success" />
+          <KpiMetricCard label="Drafts" value={data.stats.drafts} />
         </div>
       )}
 
@@ -282,17 +260,13 @@ export function SocialView({ activeOrg, activeRole, onNotify }: SocialViewProps)
 
       {/* Post Grid */}
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
-          Loading social calendar...
-        </div>
+        <SkeletonCards count={4} />
       ) : filteredPosts.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-          <Share2 className="w-7 h-7 text-slate-400 mx-auto" />
-          <div className="text-sm font-semibold text-slate-900">No Social Posts Yet</div>
-          <p className="text-xs text-slate-600">
-            Schedule a Google Business Profile update or load starter local-service post templates.
-          </p>
-        </div>
+        <EmptyState
+          icon={Share2}
+          title="No Social Posts Yet"
+          description="Schedule a Google Business Profile update or load starter local-service post templates."
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {filteredPosts.map((post) => (

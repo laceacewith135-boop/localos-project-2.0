@@ -1,7 +1,8 @@
-import { CheckCircle2, Plus, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { type DragEvent, type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary, TeamMember } from '../types/os';
+import { ModalFrame, PageHeader, SkeletonCards } from './ui/Primitives';
 
 interface StageRow {
   id: number;
@@ -217,48 +218,46 @@ export function PipelineView({ activeOrg, onNotify }: PipelineViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Sales Pipeline</h1>
-          {summary && (
-            <p className="mt-1 text-xs text-slate-600 tabular-nums">
-              Open: {fmtUsd(summary.openValueCents)} · Weighted Forecast:{' '}
-              {fmtUsd(summary.weightedValueCents)} · Won: {summary.wonCount} (
-              {fmtUsd(summary.wonValueCents)}) · Win Rate: {summary.winRate}%
-            </p>
-          )}
-        </div>
+      <PageHeader
+        title="Sales Pipeline"
+        subtitle={
+          summary ? (
+            <span className="font-mono tabular-nums">
+              Open {fmtUsd(summary.openValueCents)} · Weighted {fmtUsd(summary.weightedValueCents)} ·
+              Won {summary.wonCount} ({fmtUsd(summary.wonValueCents)}) · Win Rate {summary.winRate}%
+            </span>
+          ) : undefined
+        }
+        actions={
+          <>
+            <select
+              value={ownerFilter}
+              onChange={(e) => setOwnerFilter(e.target.value)}
+              aria-label="Filter by deal owner"
+              className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-700"
+            >
+              <option value="">All Owners</option>
+              {members.map((m) => (
+                <option key={m.userId} value={m.userId}>
+                  {m.fullName}
+                </option>
+              ))}
+            </select>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={ownerFilter}
-            onChange={(e) => setOwnerFilter(e.target.value)}
-            aria-label="Filter by deal owner"
-            className="px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs"
-          >
-            <option value="">All Owners</option>
-            {members.map((m) => (
-              <option key={m.userId} value={m.userId}>
-                {m.fullName}
-              </option>
-            ))}
-          </select>
-
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Deal</span>
-          </button>
-        </div>
-      </div>
+            <button
+              type="button"
+              onClick={() => setCreateOpen(true)}
+              className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Deal</span>
+            </button>
+          </>
+        }
+      />
 
       {loading || !data ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 text-xs text-slate-500">
-          Loading Kanban pipeline...
-        </div>
+        <SkeletonCards count={4} heightClass="h-44" />
       ) : (
         <div className="overflow-x-auto pb-4">
           <div className="flex items-start gap-4 min-w-max">
@@ -293,7 +292,7 @@ export function PipelineView({ activeOrg, onNotify }: PipelineViewProps) {
                           draggable
                           onDragStart={() => setDragDealId(deal.id)}
                           onClick={() => setEditingDeal(deal)}
-                          className="bg-white border border-slate-200 rounded-lg p-3.5 cursor-pointer hover:border-blue-400 transition-colors space-y-2"
+                          className="bg-white border border-slate-200/90 rounded-xl p-3.5 cursor-pointer hover:border-blue-400 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-2"
                         >
                           <div className="text-xs font-semibold text-slate-900 leading-snug">
                             {deal.title}
@@ -365,236 +364,229 @@ export function PipelineView({ activeOrg, onNotify }: PipelineViewProps) {
       )}
 
       {/* Create Deal Modal */}
-      {createOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 shadow-xl">
-            <h3 className="text-base font-semibold text-slate-900">Create Sales Deal</h3>
-            <form onSubmit={handleCreateDeal} className="mt-4 space-y-3">
+      <ModalFrame
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Create Sales Deal"
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleCreateDeal} className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Deal Title</label>
+            <input
+              type="text"
+              required
+              value={form.title}
+              onChange={(e) => setForm((s) => ({ ...s, title: e.target.value }))}
+              placeholder="Apex Roofing — GBP + Reputation Retainer"
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Value (USD)
+              </label>
+              <input
+                type="number"
+                min={0}
+                required
+                value={form.valueDollars}
+                onChange={(e) => setForm((s) => ({ ...s, valueDollars: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Probability (%)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={form.probability}
+                onChange={(e) => setForm((s) => ({ ...s, probability: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Stage</label>
+              <select
+                value={form.stageId}
+                onChange={(e) => setForm((s) => ({ ...s, stageId: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+              >
+                {data?.stages.map((st) => (
+                  <option key={st.id} value={st.id}>
+                    {st.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Expected Close
+              </label>
+              <input
+                type="date"
+                value={form.expectedCloseDate}
+                onChange={(e) => setForm((s) => ({ ...s, expectedCloseDate: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Business</label>
+              <select
+                value={form.businessId}
+                onChange={(e) => setForm((s) => ({ ...s, businessId: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+              >
+                <option value="">None</option>
+                {businesses.map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Contact</label>
+              <select
+                value={form.contactId}
+                onChange={(e) => setForm((s) => ({ ...s, contactId: e.target.value }))}
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
+              >
+                <option value="">None</option>
+                {contacts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.firstName} {c.lastName}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Sales Notes</label>
+            <textarea
+              rows={2}
+              value={form.notes}
+              onChange={(e) => setForm((s) => ({ ...s, notes: e.target.value }))}
+              className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateOpen(false)}
+              className="h-9 px-4 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="h-9 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+            >
+              Create Deal
+            </button>
+          </div>
+        </form>
+      </ModalFrame>
+
+      {/* Edit Deal Modal */}
+      <ModalFrame
+        open={Boolean(editingDeal)}
+        onClose={() => setEditingDeal(null)}
+        title="Edit Deal"
+        maxWidthClass="max-w-md"
+      >
+        {editingDeal && (
+          <form onSubmit={handleUpdateDeal} className="space-y-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Title</label>
+              <input
+                type="text"
+                required
+                value={editingDeal.title}
+                onChange={(e) =>
+                  setEditingDeal((d) => (d ? { ...d, title: e.target.value } : null))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-3">
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Deal Title</label>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Value (USD)
+                </label>
                 <input
-                  type="text"
-                  required
-                  value={form.title}
-                  onChange={(e) => setForm((s) => ({ ...s, title: e.target.value }))}
-                  placeholder="Apex Roofing — GBP + Reputation Retainer"
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                  type="number"
+                  min={0}
+                  value={Math.round(editingDeal.valueCents / 100)}
+                  onChange={(e) =>
+                    setEditingDeal((d) =>
+                      d ? { ...d, valueCents: Math.round((Number(e.target.value) || 0) * 100) } : null,
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Value (USD)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    required
-                    value={form.valueDollars}
-                    onChange={(e) => setForm((s) => ({ ...s, valueDollars: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Probability (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={form.probability}
-                    onChange={(e) => setForm((s) => ({ ...s, probability: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Stage</label>
-                  <select
-                    value={form.stageId}
-                    onChange={(e) => setForm((s) => ({ ...s, stageId: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
-                  >
-                    {data?.stages.map((st) => (
-                      <option key={st.id} value={st.id}>
-                        {st.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Expected Close
-                  </label>
-                  <input
-                    type="date"
-                    value={form.expectedCloseDate}
-                    onChange={(e) => setForm((s) => ({ ...s, expectedCloseDate: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Business</label>
-                  <select
-                    value={form.businessId}
-                    onChange={(e) => setForm((s) => ({ ...s, businessId: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
-                  >
-                    <option value="">None</option>
-                    {businesses.map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Contact</label>
-                  <select
-                    value={form.contactId}
-                    onChange={(e) => setForm((s) => ({ ...s, contactId: e.target.value }))}
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white"
-                  >
-                    <option value="">None</option>
-                    {contacts.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.firstName} {c.lastName}
-                      </option>
-                    ))}
-                  </select>
-                </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Sales Notes</label>
-                <textarea
-                  rows={2}
-                  value={form.notes}
-                  onChange={(e) => setForm((s) => ({ ...s, notes: e.target.value }))}
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Probability (%)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={editingDeal.probability}
+                  onChange={(e) =>
+                    setEditingDeal((d) =>
+                      d ? { ...d, probability: Number(e.target.value) || 0 } : null,
+                    )
+                  }
+                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
                 />
               </div>
-              <div className="flex justify-end gap-2 pt-2">
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">Sales Notes</label>
+              <textarea
+                rows={3}
+                value={editingDeal.notes}
+                onChange={(e) =>
+                  setEditingDeal((d) => (d ? { ...d, notes: e.target.value } : null))
+                }
+                className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
+              />
+            </div>
+            <div className="flex items-center justify-between pt-2">
+              <button
+                type="button"
+                onClick={() => handleDeleteDeal(editingDeal.id)}
+                className="inline-flex items-center gap-1 text-xs text-red-600 hover:underline"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete Deal</span>
+              </button>
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => setCreateOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700"
+                  onClick={() => setEditingDeal(null)}
+                  className="h-9 px-4 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                  className="h-9 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
                 >
-                  Create Deal
+                  Save Deal
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Edit Deal Modal */}
-      {editingDeal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-semibold text-slate-900">Edit Deal</h3>
-              <button
-                type="button"
-                onClick={() => setEditingDeal(null)}
-                className="p-1.5 rounded text-slate-400 hover:bg-slate-100"
-              >
-                <X className="w-4 h-4" />
-              </button>
             </div>
-            <form onSubmit={handleUpdateDeal} className="mt-4 space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Title</label>
-                <input
-                  type="text"
-                  required
-                  value={editingDeal.title}
-                  onChange={(e) =>
-                    setEditingDeal((d) => (d ? { ...d, title: e.target.value } : null))
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Value (USD)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={Math.round(editingDeal.valueCents / 100)}
-                    onChange={(e) =>
-                      setEditingDeal((d) =>
-                        d ? { ...d, valueCents: Math.round((Number(e.target.value) || 0) * 100) } : null,
-                      )
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Probability (%)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={100}
-                    value={editingDeal.probability}
-                    onChange={(e) =>
-                      setEditingDeal((d) =>
-                        d ? { ...d, probability: Number(e.target.value) || 0 } : null,
-                      )
-                    }
-                    className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs font-mono"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">Sales Notes</label>
-                <textarea
-                  rows={3}
-                  value={editingDeal.notes}
-                  onChange={(e) =>
-                    setEditingDeal((d) => (d ? { ...d, notes: e.target.value } : null))
-                  }
-                  className="w-full px-3 py-2 rounded-lg border border-slate-300 text-xs"
-                />
-              </div>
-              <div className="flex items-center justify-between pt-2">
-                <button
-                  type="button"
-                  onClick={() => handleDeleteDeal(editingDeal.id)}
-                  className="inline-flex items-center gap-1 text-xs text-red-600 hover:underline"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>Delete Deal</span>
-                </button>
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setEditingDeal(null)}
-                    className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-                  >
-                    Save Deal
-                  </button>
-                </div>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+          </form>
+        )}
+      </ModalFrame>
     </div>
   );
 }

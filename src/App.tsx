@@ -1,5 +1,5 @@
 import { onAuthStateChanged } from 'firebase/auth';
-import { AlertTriangle, Eye } from 'lucide-react';
+import { AlertTriangle, Eye, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AgencyDashboardView } from './components/AgencyDashboardView';
 import { AiAssistantView } from './components/AiAssistantView';
@@ -254,8 +254,11 @@ export default function App() {
 
   if (initializing) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-600">
-        Loading LocalGrowth OS...
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F6F8FB] gap-3">
+        <div className="w-9 h-9 rounded-lg bg-[#0B1120] text-white flex items-center justify-center font-bold text-xs tracking-tight shadow-xs">
+          LG
+        </div>
+        <div className="text-xs font-medium text-slate-500">Preparing LocalGrowth OS...</div>
       </div>
     );
   }
@@ -295,7 +298,7 @@ export default function App() {
   ];
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+    <div className="min-h-screen flex bg-[#F6F8FB] text-slate-900">
       <Sidebar
         activeSection={activeSection}
         onSelectSection={setActiveSection}
@@ -327,7 +330,7 @@ export default function App() {
           onLogout={handleLogout}
         />
 
-        <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto space-y-5">
+        <main className="flex-1 px-4 py-6 lg:px-8 lg:py-7 max-w-[1440px] w-full mx-auto space-y-6">
           {isSuspendedOrArchived && (
             <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex items-center justify-between gap-4 text-xs text-amber-900">
               <div className="flex items-center gap-2">
@@ -515,13 +518,25 @@ export default function App() {
       {toast && (
         <div
           role="status"
-          className={`fixed bottom-5 right-5 z-50 px-4 py-3 rounded-lg border shadow-lg text-xs font-medium ${
+          className={`fixed bottom-5 right-5 z-50 pl-4 pr-3 py-3 rounded-xl border shadow-xl text-xs font-medium flex items-center gap-3 max-w-md ${
             toast.tone === 'error'
               ? 'bg-red-50 border-red-200 text-red-900'
-              : 'bg-slate-900 border-slate-800 text-white'
+              : 'bg-[#0B1120] border-slate-800 text-white'
           }`}
         >
-          {toast.text}
+          <span className="leading-snug">{toast.text}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Dismiss notification"
+            className={`p-1 rounded-md shrink-0 ${
+              toast.tone === 'error'
+                ? 'text-red-500 hover:bg-red-100'
+                : 'text-slate-400 hover:text-white hover:bg-white/10'
+            }`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       )}
     </div>

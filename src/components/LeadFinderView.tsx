@@ -11,6 +11,7 @@ import { type ChangeEvent, type FormEvent, useCallback, useEffect, useState } fr
 import { ApiError, apiRequest, getActiveOrganizationId, getLocalSessionToken } from '../lib/api';
 import { auth } from '../lib/firebase';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, PageHeader, SkeletonRows } from './ui/Primitives';
 
 interface BusinessRow {
   id: number;
@@ -357,42 +358,38 @@ export function LeadFinderView({ activeOrg, onNotify }: LeadFinderViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Lead Finder & Prospects</h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Organize US local service prospects via manual entry, CSV imports, and compliant data
-            providers.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setImportOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            <span>Import CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setAddOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Prospect</span>
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Lead Finder & Prospects"
+        subtitle="Organize US local service prospects via manual entry, CSV imports, and compliant data providers."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => setImportOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Prospect</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Filters */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
@@ -452,23 +449,26 @@ export function LeadFinderView({ activeOrg, onNotify }: LeadFinderViewProps) {
       </div>
 
       {/* Prospect Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-xl shadow-[0_1px_2px_rgba(15,23,42,0.03)] overflow-hidden">
         {loading ? (
-          <div className="p-6 text-xs text-slate-500">Loading prospects...</div>
-        ) : rows.length === 0 ? (
-          <div className="p-10 text-center space-y-3">
-            <p className="text-sm font-medium text-slate-900">No prospects match these filters</p>
-            <p className="text-xs text-slate-500">
-              Add a local service business manually or import a compliant CSV prospect list.
-            </p>
-            <button
-              type="button"
-              onClick={() => setAddOpen(true)}
-              className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-            >
-              Add First Prospect
-            </button>
+          <div className="p-6">
+            <SkeletonRows count={5} />
           </div>
+        ) : rows.length === 0 ? (
+          <EmptyState
+            icon={Search}
+            title="No prospects match these filters"
+            description="Add a local service business manually or import a compliant CSV prospect list."
+            action={
+              <button
+                type="button"
+                onClick={() => setAddOpen(true)}
+                className="h-9 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap"
+              >
+                Add First Prospect
+              </button>
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">

@@ -15,6 +15,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary } from '../types/os';
+import { KpiMetricCard, PageHeader, SegmentedControl, SkeletonRows } from './ui/Primitives';
 
 interface InvoiceRow {
   id: number;
@@ -347,168 +348,117 @@ export function PaymentsView({ activeOrg, activeRole, onNotify }: PaymentsViewPr
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Payments & Invoices</h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Collect payments directly into your Paystack merchant account (M-PESA & cards supported in USD & KES).
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setPaystackModalOpen(true)}
-            className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 ${
-              data?.paystack.connected
-                ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
-                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            <Settings className="w-3.5 h-3.5 text-blue-600" />
-            {data?.paystack.connected ? 'Paystack Connected' : 'Configure Paystack'}
-          </button>
-
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5">
+      <PageHeader
+        title="Payments & Invoices"
+        subtitle="Collect client payments directly via Paystack (M-PESA & cards supported in USD & KES)."
+        actions={
+          <>
             <button
               type="button"
-              onClick={() => setTab('invoices')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium ${
-                tab === 'invoices' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
+              onClick={() => setPaystackModalOpen(true)}
+              className={`h-9 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${
+                data?.paystack.connected
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
               }`}
             >
-              Invoices
+              <Settings className="w-3.5 h-3.5 text-blue-600" />
+              <span>{data?.paystack.connected ? 'Paystack Connected' : 'Configure Paystack'}</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('transactions')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium ${
-                tab === 'transactions' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Transactions
-            </button>
-            <button
-              type="button"
-              onClick={() => setTab('packages')}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium ${
-                tab === 'packages' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Service Packages
-            </button>
-          </div>
 
-          {tab === 'invoices' && canWrite && (
-            <button
-              type="button"
-              onClick={() => setInvoiceModalOpen(true)}
-              className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              New Invoice
-            </button>
-          )}
+            <SegmentedControl
+              ariaLabel="Payments view"
+              value={tab}
+              onChange={setTab}
+              options={[
+                { value: 'invoices', label: 'Invoices' },
+                { value: 'transactions', label: 'Transactions' },
+                { value: 'packages', label: 'Service Packages' },
+              ]}
+            />
 
-          {tab === 'packages' && canManage && (
-            <>
+            {tab === 'invoices' && canWrite && (
               <button
                 type="button"
-                onClick={handleSeedPackages}
-                className="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5"
-              >
-                <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-                Seed Retainers
-              </button>
-              <button
-                type="button"
-                onClick={() => setPkgModalOpen(true)}
-                className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
+                onClick={() => setInvoiceModalOpen(true)}
+                className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
               >
                 <Plus className="w-3.5 h-3.5" />
-                New Package
+                <span>New Invoice</span>
               </button>
-            </>
-          )}
-        </div>
-      </div>
+            )}
 
-      {/* Paystack status banner */}
+            {tab === 'packages' && canManage && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleSeedPackages}
+                  className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Seed Retainers</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPkgModalOpen(true)}
+                  className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>New Package</span>
+                </button>
+              </>
+            )}
+          </>
+        }
+      />
+
       {data && !data.paystack.connected && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 text-xs text-amber-900">
           <div>
-            <span className="font-bold">Paystack Gateway Not Configured:</span> Add your Paystack Public and Secret keys in &ldquo;Configure Paystack&rdquo; to start receiving client card and M-PESA payments directly into your merchant account.
+            <span className="font-semibold">Paystack Gateway Not Configured:</span> Add your Paystack Public and Secret keys in &ldquo;Configure Paystack&rdquo; to start receiving client card and M-PESA payments directly into your merchant account.
           </div>
           <button
             type="button"
             onClick={() => setPaystackModalOpen(true)}
-            className="h-7 px-3 rounded bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold self-start sm:self-auto"
+            className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold self-start sm:self-auto whitespace-nowrap"
           >
             Setup Now
           </button>
         </div>
       )}
 
-      {/* KPI Row */}
       {data && (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Collected Revenue</span>
-              <DollarSign className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-              {formatCurrency(data.summary.totalCollectedCents)}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">
-              Paystack: {formatCurrency(data.summary.paystackTotalCollected)} ({data.summary.paystackSuccessCount} paid)
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Recurring Retainers (MRR)</span>
-              <CreditCard className="w-4 h-4 text-blue-600" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-              {formatCurrency(data.summary.mrrCents)}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">Active recurring plans</div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Outstanding Balance</span>
-              <FileText className="w-4 h-4 text-amber-600" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-              {formatCurrency(data.summary.outstandingCents)}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-              {data.summary.overdueCount} overdue • {data.summary.draftCount} drafts
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-4">
-            <div className="flex items-center justify-between text-xs text-slate-500">
-              <span>Paystack Transactions</span>
-              <Package className="w-4 h-4 text-indigo-600" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-              {data.transactions.length}
-            </div>
-            <div className="mt-1 text-[11px] text-slate-500">
-              {data.summary.paystackPendingCount} pending • {data.summary.paystackFailedCount} failed
-            </div>
-          </div>
+          <KpiMetricCard
+            label="Collected Revenue"
+            value={formatCurrency(data.summary.totalCollectedCents)}
+            icon={<DollarSign className="w-4 h-4 text-emerald-600" />}
+            accentTone="success"
+            detail={`Paystack: ${formatCurrency(data.summary.paystackTotalCollected)} (${data.summary.paystackSuccessCount} paid)`}
+          />
+          <KpiMetricCard
+            label="Recurring Retainers (MRR)"
+            value={formatCurrency(data.summary.mrrCents)}
+            icon={<CreditCard className="w-4 h-4 text-blue-600" />}
+            detail="Active recurring plans"
+          />
+          <KpiMetricCard
+            label="Outstanding Balance"
+            value={formatCurrency(data.summary.outstandingCents)}
+            icon={<FileText className="w-4 h-4 text-amber-600" />}
+            detail={`${data.summary.overdueCount} overdue · ${data.summary.draftCount} drafts`}
+          />
+          <KpiMetricCard
+            label="Paystack Transactions"
+            value={data.transactions.length}
+            icon={<Package className="w-4 h-4 text-slate-400" />}
+            detail={`${data.summary.paystackPendingCount} pending · ${data.summary.paystackFailedCount} failed`}
+          />
         </div>
       )}
 
       {loading || !data ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
-          Loading billing records...
-        </div>
+        <SkeletonRows rows={5} />
       ) : tab === 'invoices' ? (
         <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">

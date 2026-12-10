@@ -2,6 +2,7 @@ import { ClipboardList, Inbox, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, PageHeader, SegmentedControl, SkeletonRows } from './ui/Primitives';
 
 interface FormFieldDef {
   name: string;
@@ -129,73 +130,52 @@ export function FormsView({ activeOrg, onNotify }: FormsViewProps) {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Forms & Surveys</h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Capture leads straight into CRM contacts & workflows or collect post-service feedback.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSeedTemplates}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-            Load Starter Forms
-          </button>
-          <button
-            type="button"
-            onClick={() => setModalOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
-          >
-            <Plus className="w-4 h-4" />
-            New Form / Survey
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Forms & Surveys"
+        subtitle="Capture leads straight into CRM contacts & workflows or collect post-service feedback."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={handleSeedTemplates}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+              <span>Load Starter Forms</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setModalOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Form / Survey</span>
+            </button>
+          </>
+        }
+      />
 
-      {/* Tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-6">
-        <button
-          type="button"
-          onClick={() => setTab('forms')}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
-            tab === 'forms'
-              ? 'border-blue-600 text-blue-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Forms & Surveys ({forms.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('submissions')}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
-            tab === 'submissions'
-              ? 'border-blue-600 text-blue-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Submissions Inbox ({submissions.length})
-        </button>
-      </div>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        ariaLabel="Forms section"
+        options={[
+          { id: 'forms', label: `Forms & Surveys (${forms.length})` },
+          { id: 'submissions', label: `Submissions Inbox (${submissions.length})` },
+        ]}
+      />
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-          Loading forms and submissions...
+        <div className="bg-white border border-slate-200/90 rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SkeletonRows count={4} />
         </div>
       ) : tab === 'forms' ? (
         forms.length === 0 ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-            <ClipboardList className="w-8 h-8 text-slate-300 mx-auto" />
-            <div className="text-sm font-semibold text-slate-900">No forms created yet</div>
-            <p className="text-xs text-slate-500">
-              Load starter local-service estimate forms or build your own intake survey.
-            </p>
-          </div>
+          <EmptyState
+            icon={ClipboardList}
+            title="No forms created yet"
+            description="Load starter local-service estimate forms or build your own intake survey."
+          />
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {forms.map((f) => (
@@ -240,14 +220,11 @@ export function FormsView({ activeOrg, onNotify }: FormsViewProps) {
           </div>
         )
       ) : submissions.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-          <Inbox className="w-8 h-8 text-slate-300 mx-auto" />
-          <div className="text-sm font-semibold text-slate-900">No form submissions yet</div>
-          <p className="text-xs text-slate-500">
-            Test any published funnel in Websites & Funnels to watch new leads and survey answers
-            arrive here automatically.
-          </p>
-        </div>
+        <EmptyState
+          icon={Inbox}
+          title="No form submissions yet"
+          description="Test any published funnel in Websites & Funnels to watch new leads and survey answers arrive here automatically."
+        />
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
           <table className="w-full text-left text-xs">

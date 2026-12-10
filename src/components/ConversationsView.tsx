@@ -19,6 +19,7 @@ import {
   signInWithGoogleGmail,
 } from '../lib/google-gmail';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, PageHeader, SkeletonRows } from './ui/Primitives';
 
 interface ConversationRow {
   id: number;
@@ -346,23 +347,20 @@ export function ConversationsView({ activeOrg, onNotify }: ConversationsViewProp
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Conversations Inbox</h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Centralized prospect email threads and internal agency notes with honest provider status.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setNewOpen(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 self-start"
-        >
-          <Plus className="w-4 h-4" />
-          New Thread
-        </button>
-      </div>
+      <PageHeader
+        title="Conversations Inbox"
+        subtitle="Centralized prospect email threads and internal agency notes with honest provider status."
+        actions={
+          <button
+            type="button"
+            onClick={() => setNewOpen(true)}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+          >
+            <Plus className="w-4 h-4" />
+            <span>New Thread</span>
+          </button>
+        }
+      />
 
       {/* Honest Channel Status Strip */}
       <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -453,16 +451,15 @@ export function ConversationsView({ activeOrg, onNotify }: ConversationsViewProp
 
           <div className="divide-y divide-slate-100 overflow-y-auto flex-1">
             {loading ? (
-              <div className="p-8 text-center text-sm text-slate-500">Loading inbox...</div>
-            ) : conversations.length === 0 ? (
-              <div className="p-8 text-center space-y-2">
-                <MessageSquare className="w-7 h-7 text-slate-300 mx-auto" />
-                <p className="text-sm font-medium text-slate-800">No conversation threads yet</p>
-                <p className="text-xs text-slate-500">
-                  Start an outreach thread or log internal prospect notes to keep team context
-                  together.
-                </p>
+              <div className="p-5">
+                <SkeletonRows count={5} />
               </div>
+            ) : conversations.length === 0 ? (
+              <EmptyState
+                icon={MessageSquare}
+                title="No conversation threads yet"
+                description="Start an outreach thread or log internal prospect notes to keep team context together."
+              />
             ) : (
               conversations.map((conv) => {
                 const isSelected = conv.id === selectedId;
@@ -559,7 +556,9 @@ export function ConversationsView({ activeOrg, onNotify }: ConversationsViewProp
               {/* Messages */}
               <div className="flex-1 overflow-y-auto p-5 space-y-3 bg-slate-50/50">
                 {threadLoading ? (
-                  <div className="text-sm text-slate-500 py-6 text-center">Loading messages...</div>
+                  <div className="py-2">
+                    <SkeletonRows count={3} />
+                  </div>
                 ) : messages.length === 0 ? (
                   <div className="text-xs text-slate-500 py-6 text-center">
                     No messages logged in this thread yet.

@@ -30,6 +30,7 @@ import {
   signInWithGoogleCalendar,
 } from '../lib/google-calendar';
 import type { OrganizationSummary, TeamMember } from '../types/os';
+import { PageHeader, SegmentedControl, SkeletonRows, StatusIndicator } from './ui/Primitives';
 
 interface AppointmentRow {
   id: number;
@@ -498,43 +499,35 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-xl font-semibold text-slate-900">Appointment Calendar</h1>
-            {googleProfile && (
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-800">
-                <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                Google Synced
-              </span>
+      <PageHeader
+        title="Appointment Calendar"
+        subtitle="Discovery calls, strategy sessions, Google Calendar sync, and prospect follow-ups."
+        meta={
+          googleProfile ? <StatusIndicator status="healthy" label="Google Synced" /> : undefined
+        }
+        actions={
+          <>
+            {canEditRules && (
+              <button
+                type="button"
+                onClick={() => setRulesOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              >
+                <SlidersHorizontal className="w-3.5 h-3.5" />
+                <span>Availability Rules</span>
+              </button>
             )}
-          </div>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Discovery calls, strategy sessions, Google Calendar sync, and prospect follow-ups.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {canEditRules && (
             <button
               type="button"
-              onClick={() => setRulesOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 transition-colors"
+              onClick={() => openBookModal()}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
             >
-              <SlidersHorizontal className="w-3.5 h-3.5" />
-              Availability Rules
+              <Plus className="w-4 h-4" />
+              <span>Book Appointment</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => openBookModal()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 transition-colors shadow-2xs"
-          >
-            <Plus className="w-4 h-4" />
-            Book Appointment
-          </button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Google Calendar Integration Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 shadow-2xs">
@@ -667,26 +660,22 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
               <h2 className="text-sm font-semibold text-slate-900 ml-2">{rangeTitle}</h2>
             </div>
 
-            <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 self-start">
-              {(['daily', 'weekly', 'monthly'] as const).map((mode) => (
-                <button
-                  key={mode}
-                  type="button"
-                  onClick={() => setViewMode(mode)}
-                  className={`px-3 py-1 rounded-md text-xs font-medium capitalize transition-colors ${
-                    viewMode === mode
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {mode}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              value={viewMode}
+              onChange={setViewMode}
+              ariaLabel="Calendar view mode"
+              options={[
+                { id: 'daily', label: 'Daily' },
+                { id: 'weekly', label: 'Weekly' },
+                { id: 'monthly', label: 'Monthly' },
+              ]}
+            />
           </div>
 
           {loading ? (
-            <div className="p-12 text-center text-sm text-slate-500">Loading calendar...</div>
+            <div className="p-6">
+              <SkeletonRows count={5} />
+            </div>
           ) : viewMode === 'daily' ? (
             <div className="p-5 space-y-3">
               {/* Local appointments */}

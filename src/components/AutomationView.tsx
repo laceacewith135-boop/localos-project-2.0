@@ -18,6 +18,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, PageHeader, SegmentedControl, SkeletonRows } from './ui/Primitives';
 
 type TriggerType =
   | 'CONTACT_CREATED'
@@ -430,43 +431,40 @@ export function AutomationView({ activeOrg, activeRole, onNotify }: AutomationVi
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Automation & Workflows</h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Native trigger-to-action CRM workflows, execution logs, and signed webhooks for n8n.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSeedStarterWorkflows}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-            Load Starter Workflows
-          </button>
-          {canManageWebhooks && (
+      <PageHeader
+        title="Automation & Workflows"
+        subtitle="Native trigger-to-action CRM workflows, execution logs, and signed webhooks for n8n."
+        actions={
+          <>
             <button
               type="button"
-              onClick={() => setHookModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
+              onClick={handleSeedStarterWorkflows}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
             >
-              <Webhook className="w-3.5 h-3.5" />
-              New Webhook
+              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+              <span>Load Starter Workflows</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={openCreateWorkflow}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
-          >
-            <Plus className="w-4 h-4" />
-            New Workflow
-          </button>
-        </div>
-      </div>
+            {canManageWebhooks && (
+              <button
+                type="button"
+                onClick={() => setHookModalOpen(true)}
+                className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              >
+                <Webhook className="w-3.5 h-3.5" />
+                <span>New Webhook</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={openCreateWorkflow}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Workflow</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Honest n8n / Worker Notice */}
       {n8nStatus && (
@@ -527,33 +525,20 @@ export function AutomationView({ activeOrg, activeRole, onNotify }: AutomationVi
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-6">
-        {(
-          [
-            { id: 'workflows', label: `Workflows (${workflows.length})` },
-            { id: 'runs', label: `Execution History (${runs.length})` },
-            { id: 'webhooks', label: `Webhooks & n8n (${webhooks.length})` },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
-              tab === item.id
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        ariaLabel="Automation section"
+        options={[
+          { id: 'workflows', label: `Workflows (${workflows.length})` },
+          { id: 'runs', label: `Execution History (${runs.length})` },
+          { id: 'webhooks', label: `Webhooks & n8n (${webhooks.length})` },
+        ]}
+      />
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-          Loading automation engine...
+        <div className="bg-white border border-slate-200/90 rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SkeletonRows count={4} />
         </div>
       ) : (
         <>
@@ -561,16 +546,11 @@ export function AutomationView({ activeOrg, activeRole, onNotify }: AutomationVi
           {tab === 'workflows' && (
             <div className="space-y-3">
               {workflows.length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-                  <Workflow className="w-8 h-8 text-slate-300 mx-auto" />
-                  <div className="text-sm font-semibold text-slate-900">
-                    No automation workflows configured yet
-                  </div>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Load starter US local agency workflows or build your own triggers for new
-                    leads, won deals, and booked appointments.
-                  </p>
-                </div>
+                <EmptyState
+                  icon={Workflow}
+                  title="No automation workflows configured yet"
+                  description="Load starter US local agency workflows or build your own triggers for new leads, won deals, and booked appointments."
+                />
               ) : (
                 workflows.map((wf) => (
                   <div

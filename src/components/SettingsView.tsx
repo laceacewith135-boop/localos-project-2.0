@@ -30,6 +30,7 @@ import {
 } from '../lib/google-gmail';
 import { canManageIntegrations, canManageOrganization } from '../lib/permissions';
 import type { IntegrationItem, OrganizationSummary, UserProfile } from '../types/os';
+import { PageHeader, SegmentedControl } from './ui/Primitives';
 
 interface SettingsViewProps {
   user: UserProfile;
@@ -359,38 +360,23 @@ export function SettingsView({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Workspace Settings & Integrations</h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Configure {activeOrg.name} branding, provider connections, backups, and security.
-          </p>
-        </div>
-
-        <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200">
-          {(
-            [
-              { key: 'agency', label: isSubAccount ? 'Business Profile' : 'Agency Profile' },
-              { key: 'profile', label: 'My Profile' },
-              { key: 'integrations', label: 'Integrations' },
-              { key: 'data', label: 'Data & Security' },
-            ] as const
-          ).map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              onClick={() => setTab(item.key)}
-              className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-                tab === item.key
-                  ? 'bg-white text-slate-900 shadow-sm'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-      </div>
+      <PageHeader
+        title="Workspace Settings & Integrations"
+        subtitle={`Configure ${activeOrg.name} branding, connected services, backups, and security.`}
+        actions={
+          <SegmentedControl
+            ariaLabel="Settings sections"
+            value={tab}
+            onChange={setTab}
+            options={[
+              { value: 'agency', label: isSubAccount ? 'Business Profile' : 'Agency Profile' },
+              { value: 'profile', label: 'My Profile' },
+              { value: 'integrations', label: 'Integrations' },
+              { value: 'data', label: 'Data & Security' },
+            ]}
+          />
+        }
+      />
 
       {/* Tab 1: Agency / Business Profile & Branding */}
       {tab === 'agency' && (

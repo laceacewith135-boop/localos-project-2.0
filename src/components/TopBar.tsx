@@ -1,8 +1,6 @@
 import {
   ArrowLeft,
   Bell,
-  Building2,
-  Check,
   ChevronDown,
   LogOut,
   Menu,
@@ -22,6 +20,7 @@ import type {
   UserProfile,
 } from '../types/os';
 import { findNavItem } from './Sidebar';
+import { ModalFrame } from './ui/Primitives';
 
 interface SearchResults {
   contacts: Array<{
@@ -77,7 +76,6 @@ export function TopBar({
   activeRole,
   agencyOrg,
   effectivePermissions,
-  organizations,
   onSwitchOrg,
   onCreateOrg,
   onLogout,
@@ -86,7 +84,6 @@ export function TopBar({
   const [searchResults, setSearchResults] = useState<SearchResults | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
 
-  const [workspaceMenuOpen, setWorkspaceMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newWorkspaceName, setNewWorkspaceName] = useState('');
   const [creatingWorkspace, setCreatingWorkspace] = useState(false);
@@ -97,6 +94,7 @@ export function TopBar({
   const [userMenuOpen, setUserMenuOpen] = useState(false);
 
   const containerRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const currentNav = findNavItem(activeSection);
 
   const canSearch =
@@ -113,14 +111,31 @@ export function TopBar({
     function handleOutsideClick(event: MouseEvent) {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
         setSearchOpen(false);
-        setWorkspaceMenuOpen(false);
+        setNotifOpen(false);
+        setUserMenuOpen(false);
+      }
+    }
+    function handleKeyDown(event: KeyboardEvent) {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        if (canSearch && searchInputRef.current) {
+          event.preventDefault();
+          searchInputRef.current.focus();
+          setNotifOpen(false);
+          setUserMenuOpen(false);
+        }
+      } else if (event.key === 'Escape') {
+        setSearchOpen(false);
         setNotifOpen(false);
         setUserMenuOpen(false);
       }
     }
     document.addEventListener('mousedown', handleOutsideClick);
-    return () => document.removeEventListener('mousedown', handleOutsideClick);
-  }, []);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleOutsideClick);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [canSearch]);
 
   useEffect(() => {
     let cancelled = false;
@@ -170,7 +185,6 @@ export function TopBar({
       await onCreateOrg(newWorkspaceName.trim());
       setNewWorkspaceName('');
       setCreateModalOpen(false);
-      setWorkspaceMenuOpen(false);
     } finally {
       setCreatingWorkspace(false);
     }
@@ -185,8 +199,8 @@ export function TopBar({
 
   return (
     <div ref={containerRef}>
-      <header className="h-16 bg-white border-b border-slate-200 px-4 lg:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
-        {/* Left: Mobile Trigger + Breadcrumbs */}
+      <header className="h-16 bg-white/95 backdrop-blur-xs border-b border-slate-200/90 px-4 lg:px-8 flex items-center justify-between gap-4 sticky top-0 z-30">
+        {/* Left: Mobile Trigger + Clean Unboxed Breadcrumbs */}
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -197,16 +211,15 @@ export function TopBar({
             <Menu className="w-5 h-5" />
           </button>
 
-          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-sm min-w-0">
+          <nav aria-label="Breadcrumb" className="flex items-center gap-2 text-xs sm:text-[13px] min-w-0">
             <span
-              className={`hidden sm:inline-flex items-center px-2 py-0.5 rounded text-[11px] font-semibold border ${
-                activeOrg.accountType === 'AGENCY'
-                  ? 'bg-slate-100 text-slate-700 border-slate-200'
-                  : 'bg-blue-50 text-blue-700 border-blue-200'
+              className={`hidden md:inline font-medium whitespace-nowrap ${
+                activeOrg.accountType === 'AGENCY' ? 'text-slate-500' : 'text-blue-600'
               }`}
             >
               {activeOrg.accountType === 'AGENCY' ? 'Agency Mode' : 'Sub-Account'}
             </span>
+            <span className="hidden md:inline text-slate-300">/</span>
             <span className="hidden sm:inline text-slate-600 truncate max-w-[180px]">
               {activeOrg.name}
             </span>
@@ -215,45 +228,51 @@ export function TopBar({
           </nav>
         </div>
 
-        {/* Right: Search, Workspace Switcher, Notifications, User Menu */}
+        {/* Right: Quick Return, Global Search, Notifications, Profile */}
         <div className="flex items-center gap-2.5 shrink-0">
           {activeOrg.accountType === 'SUB_ACCOUNT' && agencyOrg && (
             <button
               type="button"
               onClick={() => onSwitchOrg(agencyOrg.id, 'agency-dashboard')}
-              className="hidden xl:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-blue-200 bg-blue-50 text-xs font-semibold text-blue-700 hover:bg-blue-100 whitespace-nowrap"
+              className="hidden xl:inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 whitespace-nowrap"
             >
-              <ArrowLeft className="w-3.5 h-3.5" />
+              <ArrowLeft className="w-3.5 h-3.5 text-slate-500" />
               <span>Agency Mode</span>
             </button>
           )}
 
-          {/* Search Input */}
+          {/* Global Search Input with Cmd+K */}
           {canSearch && (
-            <div className="relative hidden md:block w-60">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
+            <div className="relative hidden md:block w-64">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
               <input
+                ref={searchInputRef}
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 onFocus={() => searchResults && setSearchOpen(true)}
                 placeholder="Search contacts, deals, tasks..."
-                className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full h-8 pl-8 pr-12 rounded-lg border border-slate-200 bg-slate-50/80 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-blue-600 focus:outline-none"
               />
+              {!searchQuery && (
+                <kbd className="pointer-events-none absolute right-2 top-1.5 px-1.5 py-0.5 rounded border border-slate-200 bg-white font-mono text-[10px] text-slate-400">
+                  ⌘K
+                </kbd>
+              )}
               {searchOpen && searchResults && (
-                <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-50">
+                <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-xl p-3 z-50">
                   <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                     <span className="text-xs font-semibold text-slate-700">Workspace Search</span>
-                    <span className="text-[11px] text-slate-500 tabular-nums">
+                    <span className="text-[11px] font-mono text-slate-500 tabular-nums">
                       {totalSearchMatches} matches
                     </span>
                   </div>
                   {totalSearchMatches === 0 ? (
-                    <p className="py-4 text-center text-xs text-slate-500">
+                    <p className="py-5 text-center text-xs text-slate-500">
                       No matching records in {activeOrg.name}.
                     </p>
                   ) : (
-                    <div className="mt-2 max-h-72 overflow-y-auto space-y-3 text-xs">
+                    <div className="mt-2 max-h-72 overflow-y-auto os-scroll space-y-3 text-xs">
                       {searchResults.contacts.length > 0 && (
                         <div>
                           <div className="text-[11px] font-medium text-slate-400 mb-1">
@@ -267,7 +286,7 @@ export function TopBar({
                                 onSelectSection('crm');
                                 setSearchOpen(false);
                               }}
-                              className="w-full text-left px-2 py-1.5 rounded-md hover:bg-slate-50 flex items-center justify-between"
+                              className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 flex items-center justify-between"
                             >
                               <span className="font-medium text-slate-800 truncate">
                                 {c.firstName} {c.lastName}
@@ -290,7 +309,7 @@ export function TopBar({
                                 onSelectSection('lead-finder');
                                 setSearchOpen(false);
                               }}
-                              className="w-full text-left px-2 py-1.5 rounded-md hover:bg-slate-50 flex items-center justify-between"
+                              className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 flex items-center justify-between"
                             >
                               <span className="font-medium text-slate-800 truncate">{b.name}</span>
                               <span className="text-slate-500 truncate ml-2">
@@ -311,7 +330,7 @@ export function TopBar({
                                 onSelectSection('pipeline');
                                 setSearchOpen(false);
                               }}
-                              className="w-full text-left px-2 py-1.5 rounded-md hover:bg-slate-50 flex items-center justify-between"
+                              className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 flex items-center justify-between"
                             >
                               <span className="font-medium text-slate-800 truncate">{d.title}</span>
                               <span className="font-mono text-slate-600 tabular-nums ml-2">
@@ -332,7 +351,7 @@ export function TopBar({
                                 onSelectSection('tasks');
                                 setSearchOpen(false);
                               }}
-                              className="w-full text-left px-2 py-1.5 rounded-md hover:bg-slate-50 flex items-center justify-between"
+                              className="w-full text-left px-2 py-1.5 rounded-lg hover:bg-slate-50 flex items-center justify-between"
                             >
                               <span className="font-medium text-slate-800 truncate">{t.title}</span>
                               <span className="text-slate-500 ml-2">{t.priority}</span>
@@ -347,75 +366,6 @@ export function TopBar({
             </div>
           )}
 
-          {/* Workspace Switcher (shown when user can switch accounts or create an agency workspace) */}
-          {(organizations.length > 1 || isAgencyAdmin) && (
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => {
-                  setWorkspaceMenuOpen((v) => !v);
-                  setNotifOpen(false);
-                  setUserMenuOpen(false);
-                }}
-                className="flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 whitespace-nowrap shrink-0"
-              >
-                <Building2 className="w-3.5 h-3.5 text-slate-500" />
-                <span className="max-w-[130px] truncate">{activeOrg.name}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-
-              {workspaceMenuOpen && (
-                <div className="absolute right-0 mt-2 w-72 bg-white border border-slate-200 rounded-xl shadow-lg p-2 z-50">
-                  <div className="px-2.5 py-1.5 text-[11px] font-medium text-slate-400">
-                    Accessible Accounts
-                  </div>
-                  <div className="space-y-0.5 max-h-60 overflow-y-auto">
-                    {organizations.map((org) => (
-                      <button
-                        key={org.id}
-                        type="button"
-                        onClick={() => {
-                          onSwitchOrg(
-                            org.id,
-                            org.accountType === 'AGENCY' ? 'agency-dashboard' : 'dashboard',
-                          );
-                          setWorkspaceMenuOpen(false);
-                        }}
-                        className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs hover:bg-slate-50 text-left"
-                      >
-                        <div className="min-w-0">
-                          <div className="font-medium text-slate-900 truncate">{org.name}</div>
-                          <div className="text-[11px] text-slate-500">
-                            {org.accountType === 'AGENCY' ? 'Agency Mode' : 'Sub-Account'} ·{' '}
-                            {formatRoleLabel(org.role)}
-                          </div>
-                        </div>
-                        {org.id === activeOrg.id && (
-                          <Check className="w-4 h-4 text-blue-600 shrink-0" />
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                  {isAgencyAdmin && (
-                    <div className="mt-2 pt-2 border-t border-slate-100">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setCreateModalOpen(true);
-                          setWorkspaceMenuOpen(false);
-                        }}
-                        className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium text-blue-600 hover:bg-blue-50"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>New Agency Organization</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Notifications */}
           <div className="relative">
             <button
@@ -423,21 +373,21 @@ export function TopBar({
               aria-label="Notifications"
               onClick={() => {
                 setNotifOpen((v) => !v);
-                setWorkspaceMenuOpen(false);
                 setUserMenuOpen(false);
+                setSearchOpen(false);
               }}
-              className="relative p-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-600"
+              className="relative w-8 h-8 flex items-center justify-center rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-slate-600"
             >
               <Bell className="w-4 h-4" />
               {unreadCount > 0 && (
-                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-blue-600 text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
+                <span className="absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-blue-600 text-white text-[10px] font-semibold flex items-center justify-center tabular-nums">
                   {unreadCount}
                 </span>
               )}
             </button>
 
             {notifOpen && (
-              <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-lg p-3 z-50">
+              <div className="absolute right-0 mt-2 w-80 bg-white border border-slate-200 rounded-xl shadow-xl p-3 z-50">
                 <div className="flex items-center justify-between pb-2 border-b border-slate-100">
                   <span className="text-xs font-semibold text-slate-900">Notifications</span>
                   {unreadCount > 0 && (
@@ -455,7 +405,7 @@ export function TopBar({
                     No notifications yet.
                   </p>
                 ) : (
-                  <div className="mt-2 max-h-72 overflow-y-auto divide-y divide-slate-100">
+                  <div className="mt-2 max-h-72 overflow-y-auto os-scroll divide-y divide-slate-100">
                     {notifications.map((n) => (
                       <div key={n.id} className="py-2.5">
                         <div className="flex items-center justify-between gap-2">
@@ -466,7 +416,7 @@ export function TopBar({
                           >
                             {n.title}
                           </span>
-                          <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+                          <span className="text-[11px] text-slate-400 font-mono tabular-nums shrink-0">
                             {new Date(n.createdAt).toLocaleDateString()}
                           </span>
                         </div>
@@ -485,12 +435,12 @@ export function TopBar({
               type="button"
               onClick={() => {
                 setUserMenuOpen((v) => !v);
-                setWorkspaceMenuOpen(false);
                 setNotifOpen(false);
+                setSearchOpen(false);
               }}
-              className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50"
+              className="flex items-center gap-2 h-8 pl-1.5 pr-2.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300"
             >
-              <div className="w-6 h-6 rounded-md bg-slate-900 text-white text-[11px] font-semibold flex items-center justify-center">
+              <div className="w-5 h-5 rounded-md bg-slate-900 text-white text-[10px] font-semibold flex items-center justify-center">
                 {user.avatarInitials}
               </div>
               <span className="hidden sm:inline text-xs font-medium text-slate-800 max-w-[110px] truncate">
@@ -500,14 +450,14 @@ export function TopBar({
             </button>
 
             {userMenuOpen && (
-              <div className="absolute right-0 mt-2 w-60 bg-white border border-slate-200 rounded-xl shadow-lg p-2 z-50">
+              <div className="absolute right-0 mt-2 w-60 bg-white border border-slate-200 rounded-xl shadow-xl p-2 z-50">
                 <div className="px-2.5 py-2 border-b border-slate-100">
                   <div className="text-xs font-semibold text-slate-900 truncate">
                     {user.fullName}
                   </div>
                   <div className="text-[11px] text-slate-500 truncate">{user.email}</div>
-                  <div className="mt-1 text-[11px] text-blue-700 font-medium">
-                    Role: {formatRoleLabel(activeRole)}
+                  <div className="mt-1 text-[11px] text-blue-600 font-medium">
+                    {formatRoleLabel(activeRole)}
                   </div>
                 </div>
                 <div className="pt-1.5 space-y-0.5">
@@ -522,7 +472,7 @@ export function TopBar({
                         className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-slate-700 hover:bg-slate-50"
                       >
                         <User className="w-3.5 h-3.5 text-slate-400" />
-                        <span>Profile & Security</span>
+                        <span>Profile &amp; Security</span>
                       </button>
                       <button
                         type="button"
@@ -541,6 +491,20 @@ export function TopBar({
                       </button>
                     </>
                   )}
+                  {isAgencyAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCreateModalOpen(true);
+                        setUserMenuOpen(false);
+                      }}
+                      className="w-full flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs text-blue-600 hover:bg-blue-50"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>New Agency Workspace</span>
+                    </button>
+                  )}
+                  <div className="my-1 border-t border-slate-100" />
                   <button
                     type="button"
                     onClick={() => {
@@ -559,49 +523,45 @@ export function TopBar({
         </div>
       </header>
 
-      {/* Create Workspace Modal */}
-      {createModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-6 shadow-xl">
-            <h3 className="text-base font-semibold text-slate-900">Create New Agency Workspace</h3>
-            <p className="mt-1 text-xs text-slate-600">
-              Each workspace maintains strict database-level tenant isolation for contacts, deals,
-              team members, and integrations.
-            </p>
-            <form onSubmit={handleCreateWorkspaceSubmit} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
-                  Workspace Name
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={newWorkspaceName}
-                  onChange={(e) => setNewWorkspaceName(e.target.value)}
-                  placeholder="Lone Star Home Service Media"
-                  className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
-                />
-              </div>
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCreateModalOpen(false)}
-                  className="px-4 py-2 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={creatingWorkspace}
-                  className="px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
-                >
-                  {creatingWorkspace ? 'Creating...' : 'Create Workspace'}
-                </button>
-              </div>
-            </form>
+      <ModalFrame
+        open={createModalOpen}
+        onClose={() => setCreateModalOpen(false)}
+        title="Create Agency Workspace"
+        subtitle="Creates a top-level agency organization with isolated client sub-accounts."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleCreateWorkspaceSubmit} className="space-y-4">
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1.5">
+              Workspace Name
+            </label>
+            <input
+              type="text"
+              required
+              value={newWorkspaceName}
+              onChange={(e) => setNewWorkspaceName(e.target.value)}
+              placeholder="Lone Star Home Service Media"
+              className="w-full h-9 px-3 rounded-lg border border-slate-300 text-sm focus:border-blue-600 focus:outline-none"
+            />
           </div>
-        </div>
-      )}
+          <div className="flex items-center justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setCreateModalOpen(false)}
+              className="h-9 px-4 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={creatingWorkspace}
+              className="h-9 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50"
+            >
+              {creatingWorkspace ? 'Creating...' : 'Create Workspace'}
+            </button>
+          </div>
+        </form>
+      </ModalFrame>
     </div>
   );
 }

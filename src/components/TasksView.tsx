@@ -2,6 +2,7 @@ import { AlertCircle, LayoutList, Columns3, Plus, Sparkles, Trash2 } from 'lucid
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary, TeamMember } from '../types/os';
+import { PageHeader, SegmentedControl, SkeletonCards } from './ui/Primitives';
 
 interface TaskRow {
   id: number;
@@ -159,72 +160,55 @@ export function TasksView({ activeOrg, onNotify }: TasksViewProps) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Tasks & Client Onboarding</h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Track team deliverables, overdue tasks, recurring retainers, and client onboarding
-            checklists.
-          </p>
-        </div>
+      <PageHeader
+        title="Tasks & Client Onboarding"
+        subtitle="Track team deliverables, overdue items, recurring retainers, and onboarding checklists."
+        actions={
+          <>
+            <SegmentedControl
+              ariaLabel="Task layout view"
+              value={viewMode}
+              onChange={setViewMode}
+              options={[
+                { value: 'board', label: 'Board' },
+                { value: 'list', label: 'List' },
+              ]}
+            />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200">
             <button
               type="button"
-              onClick={() => setViewMode('board')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium ${
-                viewMode === 'board' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-              }`}
+              onClick={() => setTemplateOpen(true)}
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
             >
-              <Columns3 className="w-3.5 h-3.5" />
-              <span>Board</span>
+              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+              <span>Onboarding Template</span>
             </button>
+
             <button
               type="button"
-              onClick={() => setViewMode('list')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium ${
-                viewMode === 'list' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'
-              }`}
+              onClick={() => setCreateOpen(true)}
+              className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap"
             >
-              <LayoutList className="w-3.5 h-3.5" />
-              <span>List</span>
+              <Plus className="w-4 h-4" />
+              <span>New Task</span>
             </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setTemplateOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-            <span>Onboarding Template</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setCreateOpen(true)}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Task</span>
-          </button>
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {/* Filters */}
-      <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center gap-3">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-4 flex flex-wrap items-center gap-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <input
           type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           placeholder="Search task titles..."
-          className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
+          className="flex-1 min-w-[200px] h-9 px-3 rounded-lg border border-slate-200 text-xs"
         />
         <select
           value={priorityFilter}
           onChange={(e) => setPriorityFilter(e.target.value)}
-          className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs bg-white"
+          className="h-9 px-3 rounded-lg border border-slate-200 text-xs bg-white"
         >
           <option value="">All Priorities</option>
           <option value="URGENT">URGENT</option>
@@ -235,9 +219,7 @@ export function TasksView({ activeOrg, onNotify }: TasksViewProps) {
       </div>
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-6 text-xs text-slate-500">
-          Loading tasks...
-        </div>
+        <SkeletonCards count={3} columnsClass="grid-cols-1 lg:grid-cols-3" heightClass="h-48" />
       ) : viewMode === 'board' ? (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
           {columns.map((col) => {

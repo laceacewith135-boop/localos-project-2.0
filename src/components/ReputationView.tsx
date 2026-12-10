@@ -14,6 +14,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, KpiMetricCard, PageHeader, SegmentedControl, SkeletonRows } from './ui/Primitives';
 
 interface ReviewRow {
   id: number;
@@ -314,74 +315,50 @@ export function ReputationView({ activeOrg, onNotify }: ReputationViewProps) {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Reputation Management</h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Track customer reviews, draft & manage replies, and run consent-checked review request
-            campaigns.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setCsvOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Upload className="w-3.5 h-3.5" />
-            Import Reviews CSV
-          </button>
-          <button
-            type="button"
-            onClick={() => setCampOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <MessageSquarePlus className="w-3.5 h-3.5" />
-            New Review Campaign
-          </button>
-          <button
-            type="button"
-            onClick={() => setLogOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
-          >
-            <Plus className="w-4 h-4" />
-            Log Review
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Reputation Management"
+        subtitle="Track customer reviews, draft & manage replies, and run consent-checked review request campaigns."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => setCsvOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              <span>Import Reviews CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCampOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            >
+              <MessageSquarePlus className="w-3.5 h-3.5" />
+              <span>New Review Campaign</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setLogOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Log Review</span>
+            </button>
+          </>
+        }
+      />
 
       {/* KPI Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Total Reviews</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-            {metrics.totalReviews}
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Average Rating</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-slate-900 mt-1">
-            {metrics.averageRating.toFixed(2)}★
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Pending Reply</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-amber-700 mt-1">
-            {metrics.pendingCount}
-          </div>
-        </div>
-        <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Published Replies</div>
-          <div className="text-2xl font-bold font-mono tabular-nums text-emerald-700 mt-1">
-            {metrics.publishedCount}
-          </div>
-        </div>
+        <KpiMetricCard label="Total Reviews" value={metrics.totalReviews} />
+        <KpiMetricCard label="Average Rating" value={`${metrics.averageRating.toFixed(2)}★`} />
+        <KpiMetricCard label="Pending Reply" value={metrics.pendingCount} tone="warning" />
+        <KpiMetricCard label="Published Replies" value={metrics.publishedCount} tone="success" />
       </div>
 
       {/* Honest Provider Status */}
       {apiStatus && (
-        <div className="bg-white border border-slate-200 rounded-xl p-4 flex items-start gap-2.5 text-xs">
+        <div className="bg-white border border-slate-200/90 rounded-xl p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex items-start gap-2.5 text-xs">
           <Info className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
           <div>
             <span className="font-semibold text-slate-900">{apiStatus.label}: </span>
@@ -390,35 +367,19 @@ export function ReputationView({ activeOrg, onNotify }: ReputationViewProps) {
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-6">
-        <button
-          type="button"
-          onClick={() => setTab('reviews')}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
-            tab === 'reviews'
-              ? 'border-blue-600 text-blue-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Reviews Inbox ({reviews.length})
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('campaigns')}
-          className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
-            tab === 'campaigns'
-              ? 'border-blue-600 text-blue-700'
-              : 'border-transparent text-slate-500 hover:text-slate-800'
-          }`}
-        >
-          Review Request Campaigns ({campaigns.length})
-        </button>
-      </div>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        ariaLabel="Reputation section"
+        options={[
+          { id: 'reviews', label: `Reviews Inbox (${reviews.length})` },
+          { id: 'campaigns', label: `Review Request Campaigns (${campaigns.length})` },
+        ]}
+      />
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-          Loading reputation workspace...
+        <div className="bg-white border border-slate-200/90 rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SkeletonRows count={4} />
         </div>
       ) : tab === 'reviews' ? (
         <div className="space-y-4">
@@ -448,14 +409,11 @@ export function ReputationView({ activeOrg, onNotify }: ReputationViewProps) {
           </div>
 
           {filteredReviews.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-              <Star className="w-8 h-8 text-slate-300 mx-auto" />
-              <div className="text-sm font-semibold text-slate-900">No matching reviews</div>
-              <p className="text-xs text-slate-500">
-                Log a review manually or import a CSV export to start drafting and tracking client
-                review replies.
-              </p>
-            </div>
+            <EmptyState
+              icon={Star}
+              title="No matching reviews"
+              description="Log a review manually or import a CSV export to start drafting and tracking client review replies."
+            />
           ) : (
             <div className="space-y-3">
               {filteredReviews.map((rev) => (

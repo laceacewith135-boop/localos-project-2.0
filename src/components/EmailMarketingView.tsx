@@ -19,6 +19,7 @@ import {
   signInWithGoogleGmail,
 } from '../lib/google-gmail';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, PageHeader, SegmentedControl, SkeletonRows } from './ui/Primitives';
 
 interface CampaignRow {
   id: number;
@@ -344,32 +345,29 @@ export function EmailMarketingView({ activeOrg, onNotify }: EmailMarketingViewPr
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Email Marketing</h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Consent-checked email campaigns, local service templates, and suppression enforcement.
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setTemplateModalOpen(true)}
-            className="px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            New Template
-          </button>
-          <button
-            type="button"
-            onClick={() => openNewCampaign()}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
-          >
-            <Plus className="w-4 h-4" />
-            Create Campaign
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Email Marketing"
+        subtitle="Consent-checked email campaigns, local service templates, and suppression enforcement."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={() => setTemplateModalOpen(true)}
+              className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            >
+              New Template
+            </button>
+            <button
+              type="button"
+              onClick={() => openNewCampaign()}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create Campaign</span>
+            </button>
+          </>
+        }
+      />
 
       {/* Honest Provider & Compliance Banner */}
       {providerStatus && (
@@ -455,33 +453,20 @@ export function EmailMarketingView({ activeOrg, onNotify }: EmailMarketingViewPr
         </div>
       )}
 
-      {/* Tabs */}
-      <div className="border-b border-slate-200 flex items-center gap-6">
-        {(
-          [
-            { id: 'campaigns', label: `Campaigns (${campaigns.length})` },
-            { id: 'templates', label: `Templates (${templates.length})` },
-            { id: 'suppressions', label: `Suppression List (${suppressions.length})` },
-          ] as const
-        ).map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => setTab(item.id)}
-            className={`pb-3 text-sm font-medium border-b-2 transition-colors ${
-              tab === item.id
-                ? 'border-blue-600 text-blue-700'
-                : 'border-transparent text-slate-500 hover:text-slate-800'
-            }`}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        value={tab}
+        onChange={setTab}
+        ariaLabel="Email marketing section"
+        options={[
+          { id: 'campaigns', label: `Campaigns (${campaigns.length})` },
+          { id: 'templates', label: `Templates (${templates.length})` },
+          { id: 'suppressions', label: `Suppression List (${suppressions.length})` },
+        ]}
+      />
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-          Loading email marketing workspace...
+        <div className="bg-white border border-slate-200/90 rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <SkeletonRows count={4} />
         </div>
       ) : (
         <>
@@ -489,16 +474,11 @@ export function EmailMarketingView({ activeOrg, onNotify }: EmailMarketingViewPr
           {tab === 'campaigns' && (
             <div className="space-y-3">
               {campaigns.length === 0 ? (
-                <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-                  <Mail className="w-8 h-8 text-slate-300 mx-auto" />
-                  <div className="text-sm font-semibold text-slate-900">
-                    No email campaigns created yet
-                  </div>
-                  <p className="text-xs text-slate-500 max-w-md mx-auto">
-                    Build targeted outreach for Roofing, Plumbing, HVAC, Electrical, or Dental
-                    segments. Every send enforces opt-in consent and suppression checks first.
-                  </p>
-                </div>
+                <EmptyState
+                  icon={Mail}
+                  title="No email campaigns created yet"
+                  description="Build targeted outreach for Roofing, Plumbing, HVAC, Electrical, or Dental segments. Every send enforces opt-in consent and suppression checks first."
+                />
               ) : (
                 campaigns.map((c) => (
                   <div

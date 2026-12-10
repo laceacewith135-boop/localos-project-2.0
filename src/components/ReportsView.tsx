@@ -15,6 +15,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiRequest, getActiveOrganizationId, getLocalSessionToken } from '../lib/api';
 import { auth } from '../lib/firebase';
 import type { OrganizationSummary } from '../types/os';
+import {
+  KpiMetricCard,
+  PageHeader,
+  SegmentedControl,
+  SkeletonCards,
+} from './ui/Primitives';
 
 type RangeKey = '7d' | '30d' | '90d' | '365d';
 
@@ -55,11 +61,11 @@ interface ReportPayload {
   }>;
 }
 
-const RANGE_OPTIONS: Array<{ key: RangeKey; label: string }> = [
-  { key: '7d', label: '7 Days' },
-  { key: '30d', label: '30 Days' },
-  { key: '90d', label: '90 Days' },
-  { key: '365d', label: '12 Months' },
+const RANGE_OPTIONS: Array<{ value: RangeKey; label: string }> = [
+  { value: '7d', label: '7D' },
+  { value: '30d', label: '30D' },
+  { value: '90d', label: '90D' },
+  { value: '365d', label: '12M' },
 ];
 
 function formatUsd(cents: number): string {
@@ -140,178 +146,105 @@ export function ReportsView({ activeOrg, onNotify }: ReportsViewProps) {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Reports & Analytics</h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Real-time revenue, pipeline conversion, GBP optimization, reputation, and funnel performance for {activeOrg.name}.
-          </p>
-        </div>
+      <PageHeader
+        title="Reports & Analytics"
+        subtitle={
+          <>
+            <span>{activeOrg.name}</span>
+            <span>·</span>
+            <span>Revenue, pipeline conversion, GBP authority, and funnel delivery</span>
+          </>
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2 print:hidden">
+            <SegmentedControl
+              ariaLabel="Reporting window"
+              value={range}
+              onChange={setRange}
+              options={RANGE_OPTIONS}
+            />
 
-        <div className="flex flex-wrap items-center gap-2.5 print:hidden">
-          <div
-            role="group"
-            aria-label="Date range"
-            className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5"
-          >
-            {RANGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setRange(opt.key)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                  range === opt.key
-                    ? 'bg-slate-900 text-white'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+            <button
+              type="button"
+              onClick={() => window.print()}
+              className="h-9 px-3 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:border-slate-300 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              <span>Print</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={exporting || loading}
+              className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>{exporting ? 'Exporting...' : 'Export CSV'}</span>
+            </button>
           </div>
-
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="h-9 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 inline-flex items-center gap-1.5"
-          >
-            <Printer className="w-3.5 h-3.5" />
-            Print
-          </button>
-
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={exporting || loading}
-            className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-          >
-            <Download className="w-3.5 h-3.5" />
-            {exporting ? 'Exporting...' : 'Export CSV'}
-          </button>
-        </div>
-      </div>
+        }
+      />
 
       {loading || !report ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
-          Computing PostgreSQL agency analytics...
-        </div>
+        <SkeletonCards count={8} />
       ) : (
         <>
-          {/* 8 Primary KPI Cards */}
           <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Paid Revenue ({report.range.label})</span>
-                <DollarSign className="w-4 h-4 text-emerald-600" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {formatUsd(report.summary.paidRevenueInRangeCents)}
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                MRR: {formatUsd(report.summary.mrrCents)}
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Open Pipeline</span>
-                <TrendingUp className="w-4 h-4 text-blue-600" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {formatUsd(report.summary.openPipelineCents)}
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                Win Rate: {report.summary.winRatePercent}% ({report.summary.dealsWonInRange} won /{' '}
-                {report.summary.dealsLostInRange} lost)
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>CRM Contacts & Clients</span>
-                <Users className="w-4 h-4 text-indigo-600" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {report.summary.totalContacts.toLocaleString()}
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                +{report.summary.newContactsInRange} new in period • {report.summary.activeClients}{' '}
-                active clients
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Average GBP Score</span>
-                <MapPin className="w-4 h-4 text-blue-600" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {report.summary.avgGbpScore}%
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                Across {report.summary.gbpProfilesTracked} tracked profiles
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Customer Reputation</span>
-                <Star className="w-4 h-4 text-amber-500" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {report.summary.totalReviews > 0 ? `${report.summary.avgRating} / 5.0` : '—'}
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                {report.summary.totalReviews} verified reviews
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Websites & Funnels</span>
-                <Globe className="w-4 h-4 text-slate-600" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {report.summary.totalPageViews.toLocaleString()} Views
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                {report.summary.publishedPages} published landing pages
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Form Conversions</span>
-                <ClipboardList className="w-4 h-4 text-emerald-600" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {report.summary.formSubmissionsInRange}
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                {report.summary.activeForms} active lead forms & surveys
-              </div>
-            </div>
-
-            <div className="bg-white border border-slate-200 rounded-xl p-4">
-              <div className="flex items-center justify-between text-xs text-slate-500">
-                <span>Delivery & Outreach</span>
-                <CheckCircle2 className="w-4 h-4 text-blue-600" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 tabular-nums">
-                {report.summary.tasksCompletedInRange} Tasks
-              </div>
-              <div className="mt-1 text-[11px] text-slate-500 tabular-nums">
-                {report.summary.appointmentsInRange} appts • {report.summary.emailsSentTotal} campaign emails
-              </div>
-            </div>
+            <KpiMetricCard
+              label={`Paid Revenue (${report.range.label})`}
+              value={formatUsd(report.summary.paidRevenueInRangeCents)}
+              icon={<DollarSign className="w-4 h-4 text-emerald-600" />}
+              accentTone="success"
+              detail={`MRR: ${formatUsd(report.summary.mrrCents)}`}
+            />
+            <KpiMetricCard
+              label="Open Pipeline"
+              value={formatUsd(report.summary.openPipelineCents)}
+              icon={<TrendingUp className="w-4 h-4 text-blue-600" />}
+              detail={`Win Rate ${report.summary.winRatePercent}% (${report.summary.dealsWonInRange} won / ${report.summary.dealsLostInRange} lost)`}
+            />
+            <KpiMetricCard
+              label="CRM Contacts & Clients"
+              value={report.summary.totalContacts.toLocaleString()}
+              icon={<Users className="w-4 h-4" />}
+              detail={`+${report.summary.newContactsInRange} new in period · ${report.summary.activeClients} active clients`}
+            />
+            <KpiMetricCard
+              label="Average GBP Score"
+              value={`${report.summary.avgGbpScore}%`}
+              icon={<MapPin className="w-4 h-4 text-blue-600" />}
+              detail={`Across ${report.summary.gbpProfilesTracked} tracked profiles`}
+            />
+            <KpiMetricCard
+              label="Customer Reputation"
+              value={report.summary.totalReviews > 0 ? `${report.summary.avgRating} / 5.0` : '—'}
+              icon={<Star className="w-4 h-4 text-amber-500" />}
+              detail={`${report.summary.totalReviews} verified reviews`}
+            />
+            <KpiMetricCard
+              label="Websites & Funnels"
+              value={`${report.summary.totalPageViews.toLocaleString()} Views`}
+              icon={<Globe className="w-4 h-4" />}
+              detail={`${report.summary.publishedPages} published landing pages`}
+            />
+            <KpiMetricCard
+              label="Form Conversions"
+              value={report.summary.formSubmissionsInRange}
+              icon={<ClipboardList className="w-4 h-4 text-emerald-600" />}
+              detail={`${report.summary.activeForms} active forms & surveys`}
+            />
+            <KpiMetricCard
+              label="Delivery & Outreach"
+              value={`${report.summary.tasksCompletedInRange} Tasks`}
+              icon={<CheckCircle2 className="w-4 h-4 text-blue-600" />}
+              detail={`${report.summary.appointmentsInRange} appts · ${report.summary.emailsSentTotal} campaign emails`}
+            />
           </div>
 
-          {/* Two-column detailed analytics */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-            {/* Industry Breakdown */}
-            <section className="lg:col-span-2 bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between">
+            <section className="lg:col-span-2 bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex items-center justify-between gap-4">
                 <div className="flex items-center gap-2">
                   <BarChart3 className="w-4 h-4 text-blue-600" />
                   <h2 className="text-sm font-semibold text-slate-900">
@@ -319,12 +252,12 @@ export function ReportsView({ activeOrg, onNotify }: ReportsViewProps) {
                   </h2>
                 </div>
                 <span className="text-[11px] text-slate-500">
-                  Contacts, Businesses & Won Deal Value
+                  Contacts, Businesses &amp; Won Value
                 </span>
               </div>
 
               {report.industryBreakdown.length === 0 ? (
-                <div className="p-8 text-center text-xs text-slate-500">
+                <div className="p-10 text-center text-xs text-slate-500">
                   No contacts or businesses recorded yet to break down by vertical.
                 </div>
               ) : (
@@ -334,18 +267,18 @@ export function ReportsView({ activeOrg, onNotify }: ReportsViewProps) {
                     const widthPct = Math.max(4, Math.round((totalVol / maxIndustryContacts) * 100));
                     return (
                       <div key={row.industry} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
+                        <div className="flex items-center justify-between text-xs gap-2">
                           <span className="font-semibold text-slate-900">{row.industry}</span>
-                          <span className="text-slate-600 tabular-nums">
-                            {row.businesses} businesses • {row.contacts} contacts •{' '}
+                          <span className="text-slate-600 font-mono tabular-nums">
+                            {row.businesses} businesses · {row.contacts} contacts ·{' '}
                             <span className="font-semibold text-slate-900">
                               {formatUsd(row.wonValueCents)} won
                             </span>
                           </span>
                         </div>
-                        <div className="h-2.5 w-full rounded bg-slate-100 overflow-hidden">
+                        <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden">
                           <div
-                            className="h-full bg-blue-600 rounded transition-all"
+                            className="h-full bg-blue-600 rounded-full"
                             style={{ width: `${widthPct}%` }}
                           />
                         </div>
@@ -356,9 +289,8 @@ export function ReportsView({ activeOrg, onNotify }: ReportsViewProps) {
               )}
             </section>
 
-            {/* Period Summary Table */}
-            <section className="bg-white border border-slate-200 rounded-xl overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-slate-200">
+            <section className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="px-5 py-3.5 border-b border-slate-100">
                 <h2 className="text-sm font-semibold text-slate-900">
                   Executive Period Scorecard
                 </h2>
@@ -370,43 +302,43 @@ export function ReportsView({ activeOrg, onNotify }: ReportsViewProps) {
                 </div>
                 <div className="px-5 py-3 flex items-center justify-between">
                   <span className="text-slate-600">Deals Closed Won</span>
-                  <span className="font-semibold text-emerald-700 tabular-nums">
+                  <span className="font-mono font-semibold text-emerald-700 tabular-nums">
                     {report.summary.dealsWonInRange}
                   </span>
                 </div>
                 <div className="px-5 py-3 flex items-center justify-between">
                   <span className="text-slate-600">Deals Closed Lost</span>
-                  <span className="font-semibold text-slate-700 tabular-nums">
+                  <span className="font-mono font-semibold text-slate-700 tabular-nums">
                     {report.summary.dealsLostInRange}
                   </span>
                 </div>
                 <div className="px-5 py-3 flex items-center justify-between">
                   <span className="text-slate-600">Win Rate</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
                     {report.summary.winRatePercent}%
                   </span>
                 </div>
                 <div className="px-5 py-3 flex items-center justify-between">
                   <span className="text-slate-600">Appointments Booked</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
                     {report.summary.appointmentsInRange}
                   </span>
                 </div>
                 <div className="px-5 py-3 flex items-center justify-between">
                   <span className="text-slate-600">Tasks Completed</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
                     {report.summary.tasksCompletedInRange}
                   </span>
                 </div>
                 <div className="px-5 py-3 flex items-center justify-between">
                   <span className="text-slate-600">Campaign Emails Sent</span>
-                  <span className="font-semibold text-slate-900 tabular-nums">
+                  <span className="font-mono font-semibold text-slate-900 tabular-nums">
                     {report.summary.emailsSentTotal}
                   </span>
                 </div>
                 <div className="px-5 py-3 flex items-center justify-between">
                   <span className="text-slate-600">Form Submissions</span>
-                  <span className="font-semibold text-blue-700 tabular-nums">
+                  <span className="font-mono font-semibold text-blue-700 tabular-nums">
                     {report.summary.formSubmissionsInRange}
                   </span>
                 </div>

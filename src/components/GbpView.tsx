@@ -23,6 +23,7 @@ import {
   signInWithGoogleGbp,
 } from '../lib/google-gbp';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, PageHeader, SkeletonCards } from './ui/Primitives';
 
 interface GbpProfileRow {
   id: number;
@@ -376,24 +377,20 @@ export function GbpView({ activeOrg, onNotify }: GbpViewProps) {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Google Business Profile Audits</h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Track local NAP completeness, run 10-point GBP optimization audits, and generate client
-            action tasks.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openNewProfile}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700 self-start"
-        >
-          <Plus className="w-4 h-4" />
-          Add GBP Profile
-        </button>
-      </div>
+      <PageHeader
+        title="Google Business Profile Audits"
+        subtitle="Track local NAP completeness, run 10-point GBP optimization audits, and generate client action tasks."
+        actions={
+          <button
+            type="button"
+            onClick={openNewProfile}
+            className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+          >
+            <Plus className="w-4 h-4" />
+            <span>Add GBP Profile</span>
+          </button>
+        }
+      />
 
       {/* Google Business Profile Integration Bar */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3 text-xs">
@@ -485,18 +482,13 @@ export function GbpView({ activeOrg, onNotify }: GbpViewProps) {
       </div>
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-          Loading Google Business Profiles...
-        </div>
+        <SkeletonCards count={4} />
       ) : profiles.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-          <MapPin className="w-8 h-8 text-slate-300 mx-auto" />
-          <div className="text-sm font-semibold text-slate-900">No GBP profiles tracked yet</div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Add a prospect or client profile (pre-filling directly from Lead Finder businesses) to
-            score completeness and generate local SEO audit checklists.
-          </p>
-        </div>
+        <EmptyState
+          icon={MapPin}
+          title="No GBP profiles tracked yet"
+          description="Add a prospect or client profile (pre-filling directly from Lead Finder businesses) to score completeness and generate local SEO audit checklists."
+        />
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
           {/* Profile List */}

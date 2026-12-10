@@ -35,12 +35,22 @@ import type {
   ActivityLogItem,
   AgencyDashboardPayload,
   AgencyEmployeeSummary,
-  ModuleKey,
   ModulePermissionLevel,
   OrgRole,
   OrganizationSummary,
   SubAccountSummary,
 } from '../types/os';
+import {
+  ActionMenu,
+  type ActionMenuItem,
+  EmptyState,
+  KpiMetricCard,
+  PageHeader,
+  SegmentedControl,
+  SkeletonCards,
+  SkeletonRows,
+  StatusIndicator,
+} from './ui/Primitives';
 
 interface AgencyDashboardViewProps {
   activeOrg: OrganizationSummary;
@@ -89,19 +99,10 @@ function formatUsd(cents: number): string {
   }).format(cents / 100);
 }
 
-const STATUS_BADGE: Record<AccountStatus, { label: string; classes: string }> = {
-  ACTIVE: {
-    label: 'Active',
-    classes: 'bg-emerald-50 text-emerald-700 border-emerald-200',
-  },
-  SUSPENDED: {
-    label: 'Suspended',
-    classes: 'bg-amber-50 text-amber-800 border-amber-200',
-  },
-  ARCHIVED: {
-    label: 'Archived',
-    classes: 'bg-slate-100 text-slate-600 border-slate-200',
-  },
+const STATUS_LABEL: Record<AccountStatus, string> = {
+  ACTIVE: 'Active',
+  SUSPENDED: 'Suspended',
+  ARCHIVED: 'Archived',
 };
 
 export function AgencyDashboardView({
@@ -586,135 +587,95 @@ export function AgencyDashboardView({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <div className="inline-flex items-center gap-2 text-[11px] font-semibold text-blue-700 uppercase tracking-wider">
-            <Building2 className="w-3.5 h-3.5" />
-            <span>Agency Control Center</span>
-          </div>
-          <h1 className="mt-1 text-xl font-bold text-slate-900 tracking-tight">
-            {data?.agency?.name || activeOrg.name} — Multi-Account Overview
-          </h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Manage client sub-accounts, feature permissions, team assignments, and agency-wide revenue.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={loadAgencyDashboard}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-
-          {canManageAgency && (
+      <PageHeader
+        title={`${data?.agency?.name || activeOrg.name} — Multi-Account Overview`}
+        subtitle="Manage client sub-accounts, module permissions, team assignments, and agency-wide performance."
+        actions={
+          <>
             <button
               type="button"
-              onClick={() => setCreateOpen(true)}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+              onClick={loadAgencyDashboard}
+              disabled={loading}
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 whitespace-nowrap"
             >
-              <Plus className="w-4 h-4" />
-              <span>Create Sub-Account</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
             </button>
-          )}
-        </div>
-      </div>
 
-      {/* Agency-Wide KPI Row */}
-      {m && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Client Sub-Accounts</span>
-              <Building2 className="w-4 h-4 text-blue-600" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-              {m.totalClients}
-            </div>
-            <div className="mt-2 text-xs text-slate-500 tabular-nums">
-              {m.activeAccounts} active · {m.suspendedAccounts} suspended · {m.archivedAccounts} archived
-            </div>
-          </div>
+            {canManageAgency && (
+              <button
+                type="button"
+                onClick={() => setCreateOpen(true)}
+                className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Create Sub-Account</span>
+              </button>
+            )}
+          </>
+        }
+      />
 
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Total Leads & Opportunities</span>
-              <Users className="w-4 h-4 text-slate-400" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-              {m.totalLeads.toLocaleString()} / {m.totalOpportunities.toLocaleString()}
-            </div>
-            <div className="mt-2 text-xs text-slate-500 tabular-nums">
-              Open pipeline: {formatUsd(m.pipelineValueCents)}
-            </div>
+      {loading && !data ? (
+        <SkeletonCards count={4} />
+      ) : (
+        m && (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <KpiMetricCard
+              label="Client Sub-Accounts"
+              value={m.totalClients}
+              icon={<Building2 className="w-4 h-4 text-blue-600" />}
+              detail={`${m.activeAccounts} active · ${m.suspendedAccounts} suspended · ${m.archivedAccounts} archived`}
+            />
+            <KpiMetricCard
+              label="Leads & Opportunities"
+              value={`${m.totalLeads.toLocaleString()} / ${m.totalOpportunities.toLocaleString()}`}
+              icon={<Users className="w-4 h-4" />}
+              detail={`Open pipeline ${formatUsd(m.pipelineValueCents)}`}
+            />
+            <KpiMetricCard
+              label="Total Appointments"
+              value={m.totalAppointments.toLocaleString()}
+              icon={<Calendar className="w-4 h-4" />}
+              detail="Booked across client sub-accounts"
+            />
+            <KpiMetricCard
+              label="Agency Client Revenue"
+              value={formatUsd(m.totalRevenueCents)}
+              icon={<DollarSign className="w-4 h-4 text-emerald-600" />}
+              accentTone="success"
+              detail={`Outstanding ${formatUsd(m.outstandingInvoicesCents)} (${m.outstandingInvoicesCount} invoices)`}
+            />
           </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Total Appointments</span>
-              <Calendar className="w-4 h-4 text-slate-400" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-              {m.totalAppointments.toLocaleString()}
-            </div>
-            <div className="mt-2 text-xs text-slate-500">
-              Booked across client sub-accounts
-            </div>
-          </div>
-
-          <div className="bg-white border border-slate-200 rounded-xl p-5">
-            <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-              <span>Agency Client Revenue</span>
-              <DollarSign className="w-4 h-4 text-emerald-600" />
-            </div>
-            <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-              {formatUsd(m.totalRevenueCents)}
-            </div>
-            <div className="mt-2 text-xs text-slate-500 tabular-nums">
-              Outstanding: {formatUsd(m.outstandingInvoicesCents)} ({m.outstandingInvoicesCount} invoices)
-            </div>
-          </div>
-        </div>
+        )
       )}
 
-      {/* Navigation Tabs */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200">
-          <button
-            type="button"
-            onClick={() => setTab('accounts')}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-              tab === 'accounts' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Client Sub-Accounts ({data?.subAccounts.length ?? 0})
-          </button>
-          {canManageAgency && (
-            <button
-              type="button"
-              onClick={() => setTab('employees')}
-              className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-                tab === 'employees' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Agency Employees ({employees.length})
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => setTab('activity')}
-            className={`px-3.5 py-1.5 rounded-md text-xs font-medium transition-colors ${
-              tab === 'activity' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            Recent Account Activity
-          </button>
-        </div>
+        <SegmentedControl
+          ariaLabel="Agency sections"
+          value={tab}
+          onChange={setTab}
+          options={[
+            {
+              value: 'accounts',
+              label: 'Client Sub-Accounts',
+              count: data?.subAccounts.length ?? 0,
+            },
+            ...(canManageAgency
+              ? [
+                  {
+                    value: 'employees' as const,
+                    label: 'Agency Employees',
+                    count: employees.length,
+                  },
+                ]
+              : []),
+            {
+              value: 'activity',
+              label: 'Recent Activity',
+            },
+          ]}
+        />
 
         {tab === 'accounts' && (
           <div className="flex flex-wrap items-center gap-2">
@@ -725,238 +686,217 @@ export function AgencyDashboardView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search client sub-accounts..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-900"
+                className="w-full h-9 pl-8 pr-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
               />
             </div>
 
-            <div className="inline-flex items-center p-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px]">
-              {(['ALL', 'ACTIVE', 'SUSPENDED', 'ARCHIVED'] as const).map((status) => (
-                <button
-                  key={status}
-                  type="button"
-                  onClick={() => setStatusFilter(status)}
-                  className={`px-2.5 py-1 rounded-md font-medium ${
-                    statusFilter === status
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  {status === 'ALL' ? 'All' : status.charAt(0) + status.slice(1).toLowerCase()}
-                </button>
-              ))}
-            </div>
+            <SegmentedControl
+              ariaLabel="Filter by account status"
+              value={statusFilter}
+              onChange={setStatusFilter}
+              options={[
+                { value: 'ALL', label: 'All' },
+                { value: 'ACTIVE', label: 'Active' },
+                { value: 'SUSPENDED', label: 'Suspended' },
+                { value: 'ARCHIVED', label: 'Archived' },
+              ]}
+            />
           </div>
         )}
       </div>
 
-      {/* Tab 1: Sub-Accounts Directory */}
       {tab === 'accounts' && (
         <div className="space-y-4">
           {loading && !data ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
-              Loading client sub-accounts...
-            </div>
+            <SkeletonRows rows={4} />
           ) : filteredSubAccounts.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-3">
-              <Building2 className="w-8 h-8 text-slate-400 mx-auto" />
-              <div className="text-sm font-semibold text-slate-900">
-                {(data?.subAccounts.length ?? 0) === 0
-                  ? 'No Client Sub-Accounts Yet'
-                  : 'No matching client accounts'}
-              </div>
-              <p className="text-xs text-slate-600 max-w-md mx-auto">
-                {canManageAgency
+            <EmptyState
+              icon={<Building2 className="w-5 h-5" />}
+              title={
+                (data?.subAccounts.length ?? 0) === 0
+                  ? 'No client sub-accounts yet'
+                  : 'No matching client accounts'
+              }
+              description={
+                canManageAgency
                   ? 'Create an independent sub-account for each client business with isolated CRM, pipelines, calendars, websites, and role-based portal access.'
-                  : 'No client sub-accounts have been assigned to your account yet.'}
-              </p>
-              {canManageAgency && (data?.subAccounts.length ?? 0) === 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCreateOpen(true)}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>Create First Client Sub-Account</span>
-                </button>
-              )}
-            </div>
+                  : 'No client sub-accounts have been assigned to your account yet.'
+              }
+              action={
+                canManageAgency && (data?.subAccounts.length ?? 0) === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => setCreateOpen(true)}
+                    className="h-9 inline-flex items-center gap-1.5 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Create First Client Sub-Account</span>
+                  </button>
+                ) : undefined
+              }
+            />
           ) : (
-            <div className="grid grid-cols-1 gap-4">
+            <div className="grid grid-cols-1 gap-3.5">
               {filteredSubAccounts.map((sub) => {
-                const badge = STATUS_BADGE[sub.status] || STATUS_BADGE.ACTIVE;
+                const statusLabel = STATUS_LABEL[sub.status] || 'Active';
+                const menuItems: ActionMenuItem[] = [
+                  {
+                    label: 'Activity Log',
+                    icon: <Activity className="w-3.5 h-3.5" />,
+                    onSelect: () => openActivityModal(sub),
+                  },
+                  ...(canManageAgency
+                    ? [
+                        {
+                          label: 'Edit Business Details',
+                          icon: <Edit3 className="w-3.5 h-3.5" />,
+                          onSelect: () => openEditModal(sub),
+                        },
+                        {
+                          label: 'Feature Modules',
+                          icon: <Sliders className="w-3.5 h-3.5" />,
+                          onSelect: () => openModulesModal(sub),
+                        },
+                        {
+                          label: 'Assign Staff',
+                          icon: <ShieldCheck className="w-3.5 h-3.5" />,
+                          onSelect: () => openAssignmentsModal(sub),
+                        },
+                        {
+                          label: 'Client Portal Logins',
+                          icon: <KeyRound className="w-3.5 h-3.5" />,
+                          onSelect: () => openClientUsersModal(sub),
+                        },
+                        ...(sub.status === 'ACTIVE'
+                          ? [
+                              {
+                                label: 'Suspend Account',
+                                icon: <PauseCircle className="w-3.5 h-3.5" />,
+                                tone: 'warning' as const,
+                                dividerBefore: true,
+                                onSelect: () => handleStatusChange(sub, 'SUSPENDED'),
+                              },
+                            ]
+                          : [
+                              {
+                                label: 'Reactivate Account',
+                                icon: <PlayCircle className="w-3.5 h-3.5" />,
+                                tone: 'success' as const,
+                                dividerBefore: true,
+                                onSelect: () => handleStatusChange(sub, 'ACTIVE'),
+                              },
+                            ]),
+                        ...(sub.status !== 'ARCHIVED'
+                          ? [
+                              {
+                                label: 'Archive Account',
+                                icon: <Archive className="w-3.5 h-3.5" />,
+                                tone: 'danger' as const,
+                                onSelect: () => handleStatusChange(sub, 'ARCHIVED'),
+                              },
+                            ]
+                          : []),
+                      ]
+                    : []),
+                ];
+
                 return (
                   <div
                     key={sub.id}
-                    className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col gap-4"
+                    className="bg-white border border-slate-200/90 hover:border-slate-300 rounded-xl p-5 flex flex-col gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
                   >
-                    <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
+                    <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
                       <div className="flex items-start gap-3.5 min-w-0">
                         <div
-                          className="w-10 h-10 rounded-lg text-white font-bold text-xs flex items-center justify-center shrink-0"
-                          style={{ backgroundColor: sub.brandColor || '#1d4ed8' }}
+                          className="w-10 h-10 rounded-lg text-white font-bold text-xs flex items-center justify-center shrink-0 shadow-xs"
+                          style={{ backgroundColor: sub.brandColor || '#2563eb' }}
                         >
                           {sub.name.slice(0, 2).toUpperCase()}
                         </div>
                         <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
+                          <div className="flex flex-wrap items-center gap-3">
                             <h3 className="text-sm font-semibold text-slate-900 truncate">
                               {sub.name}
                             </h3>
-                            <span
-                              className={`px-2 py-0.5 rounded-md border text-[11px] font-medium ${badge.classes}`}
-                            >
-                              {badge.label}
-                            </span>
+                            <StatusIndicator status={statusLabel} tone={sub.status} />
                           </div>
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-slate-500">
                             <span>{sub.industryFocus}</span>
                             {(sub.city || sub.state) && (
-                              <span>
-                                {[sub.city, sub.state].filter(Boolean).join(', ')}
-                              </span>
+                              <>
+                                <span className="text-slate-300">·</span>
+                                <span>{[sub.city, sub.state].filter(Boolean).join(', ')}</span>
+                              </>
                             )}
                             {sub.primaryContactName && (
-                              <span>Contact: {sub.primaryContactName}</span>
+                              <>
+                                <span className="text-slate-300">·</span>
+                                <span>{sub.primaryContactName}</span>
+                              </>
                             )}
+                            <span className="text-slate-300">·</span>
+                            <span className="font-mono tabular-nums">
+                              {sub.enabledModuleCount}/{MODULE_KEYS.length} modules
+                            </span>
+                            <span className="text-slate-300">·</span>
                             <span className="tabular-nums">
-                              {sub.enabledModuleCount}/{MODULE_KEYS.length} modules ·{' '}
                               {sub.clientUsersCount} client logins
                             </span>
                           </div>
                         </div>
                       </div>
 
-                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="flex items-center gap-2 shrink-0">
                         <button
                           type="button"
                           onClick={() => onSwitchOrg(sub.id)}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                          className="h-8 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-[#0B1120] text-white text-xs font-semibold hover:bg-slate-800 whitespace-nowrap"
                         >
-                          <span>Switch to Workspace</span>
+                          <span>Open Workspace</span>
                           <ArrowUpRight className="w-3.5 h-3.5" />
                         </button>
-
-                        <button
-                          type="button"
-                          onClick={() => openActivityModal(sub)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        >
-                          <Activity className="w-3.5 h-3.5" />
-                          <span>Activity</span>
-                        </button>
-
-                        {canManageAgency && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => openEditModal(sub)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                            >
-                              <Edit3 className="w-3.5 h-3.5" />
-                              <span>Edit</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => openModulesModal(sub)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                            >
-                              <Sliders className="w-3.5 h-3.5" />
-                              <span>Modules</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => openAssignmentsModal(sub)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                            >
-                              <ShieldCheck className="w-3.5 h-3.5" />
-                              <span>Employees</span>
-                            </button>
-
-                            <button
-                              type="button"
-                              onClick={() => openClientUsersModal(sub)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                            >
-                              <KeyRound className="w-3.5 h-3.5" />
-                              <span>Client Logins</span>
-                            </button>
-
-                            {sub.status === 'ACTIVE' ? (
-                              <button
-                                type="button"
-                                onClick={() => handleStatusChange(sub, 'SUSPENDED')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-amber-200 text-xs font-medium text-amber-800 hover:bg-amber-50"
-                              >
-                                <PauseCircle className="w-3.5 h-3.5" />
-                                <span>Suspend</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                onClick={() => handleStatusChange(sub, 'ACTIVE')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-emerald-200 text-xs font-medium text-emerald-700 hover:bg-emerald-50"
-                              >
-                                <PlayCircle className="w-3.5 h-3.5" />
-                                <span>Reactivate</span>
-                              </button>
-                            )}
-
-                            {sub.status !== 'ARCHIVED' && (
-                              <button
-                                type="button"
-                                onClick={() => handleStatusChange(sub, 'ARCHIVED')}
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-100"
-                              >
-                                <Archive className="w-3.5 h-3.5" />
-                                <span>Archive</span>
-                              </button>
-                            )}
-                          </>
-                        )}
+                        <ActionMenu label="Manage" items={menuItems} />
                       </div>
                     </div>
 
-                    {/* Metrics Strip + Assigned Staff */}
-                    <div className="pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs">
+                    <div className="pt-3.5 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-6 gap-3 text-xs">
                       <div>
                         <div className="text-[11px] text-slate-500">Leads</div>
-                        <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                        <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
                           {sub.metrics.leadsCount}
                         </div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">Open Deals</div>
-                        <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                        <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
                           {sub.metrics.openOpportunitiesCount} ({formatUsd(sub.metrics.pipelineValueCents)})
                         </div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">Appointments</div>
-                        <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                        <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
                           {sub.metrics.appointmentsCount}
                         </div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">Revenue</div>
-                        <div className="font-mono font-semibold text-emerald-700 tabular-nums">
+                        <div className="mt-0.5 font-mono font-semibold text-emerald-700 tabular-nums">
                           {formatUsd(sub.metrics.revenueCents)}
                         </div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">Outstanding</div>
-                        <div className="font-mono font-semibold text-slate-900 tabular-nums">
+                        <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
                           {formatUsd(sub.metrics.outstandingInvoicesCents)}
                         </div>
                       </div>
                       <div>
                         <div className="text-[11px] text-slate-500">Assigned Staff</div>
-                        <div className="text-slate-700 truncate">
+                        <div className="mt-0.5 text-slate-700 truncate">
                           {sub.assignedEmployees.length > 0
                             ? sub.assignedEmployees.map((e) => e.fullName).join(', ')
                             : canManageAgency
-                              ? 'Agency Admins Only'
+                              ? 'Agency Admins'
                               : 'Assigned'}
                         </div>
                       </div>
@@ -969,12 +909,11 @@ export function AgencyDashboardView({
         </div>
       )}
 
-      {/* Tab 2: Agency Employees */}
       {tab === 'employees' && canManageAgency && (
-        <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+        <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between gap-4">
             <div>
-              <h2 className="text-sm font-semibold text-slate-900">Agency Team & Sub-Account Access</h2>
+              <h2 className="text-sm font-semibold text-slate-900">Agency Team &amp; Sub-Account Access</h2>
               <p className="text-xs text-slate-500 mt-0.5">
                 Agency Owners and Admins supervise all sub-accounts. Agency Employees only access assigned client accounts.
               </p>
@@ -982,7 +921,7 @@ export function AgencyDashboardView({
             <button
               type="button"
               onClick={() => setEmployeeModalOpen(true)}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shrink-0"
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 shrink-0 whitespace-nowrap"
             >
               <UserPlus className="w-3.5 h-3.5" />
               <span>Add Agency Employee</span>
@@ -992,7 +931,7 @@ export function AgencyDashboardView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-200 bg-slate-50 text-[11px] font-semibold text-slate-600">
+                <tr className="border-b border-slate-200 bg-slate-50/80 text-[11px] font-semibold text-slate-600">
                   <th className="py-3 px-6">Team Member</th>
                   <th className="py-3 px-4">Agency Role</th>
                   <th className="py-3 px-4">Assigned Sub-Accounts</th>
@@ -1004,7 +943,7 @@ export function AgencyDashboardView({
                   <tr key={emp.membershipId} className="hover:bg-slate-50/70">
                     <td className="py-3.5 px-6">
                       <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-md bg-slate-900 text-white text-[11px] font-semibold flex items-center justify-center shrink-0">
+                        <div className="w-8 h-8 rounded-md bg-[#0B1120] text-white text-[11px] font-semibold flex items-center justify-center shrink-0">
                           {emp.avatarInitials}
                         </div>
                         <div>
@@ -1015,31 +954,24 @@ export function AgencyDashboardView({
                         </div>
                       </div>
                     </td>
-                    <td className="py-3.5 px-4 font-medium text-slate-800">
+                    <td className="py-3.5 px-4 font-medium text-slate-800 whitespace-nowrap">
                       {formatRoleLabel(emp.role)}
                     </td>
                     <td className="py-3.5 px-4 text-slate-600">
                       {emp.assignedSubAccounts.length > 0 ? (
-                        <div className="flex flex-wrap gap-1.5">
-                          {emp.assignedSubAccounts.map((sa) => (
-                            <span
-                              key={sa.organizationId}
-                              className="px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[11px] text-slate-700"
-                            >
-                              {sa.name}
-                            </span>
-                          ))}
-                        </div>
+                        <span className="text-slate-700">
+                          {emp.assignedSubAccounts.map((sa) => sa.name).join(' · ')}
+                        </span>
                       ) : emp.role === 'AGENCY_OWNER' ||
                         emp.role === 'OWNER' ||
                         emp.role === 'AGENCY_ADMIN' ||
                         emp.role === 'ADMIN' ? (
-                        <span className="text-slate-500">All client sub-accounts (Agency Admin)</span>
+                        <span className="text-slate-500">All client sub-accounts</span>
                       ) : (
-                        <span className="text-amber-700">No sub-accounts assigned yet</span>
+                        <span className="text-amber-700">No sub-accounts assigned</span>
                       )}
                     </td>
-                    <td className="py-3.5 px-4 font-mono text-slate-500 tabular-nums">
+                    <td className="py-3.5 px-4 font-mono text-slate-500 tabular-nums whitespace-nowrap">
                       {emp.lastLoginAt ? new Date(emp.lastLoginAt).toLocaleDateString() : 'Pending'}
                     </td>
                   </tr>
@@ -1738,7 +1670,9 @@ export function AgencyDashboardView({
             {/* Existing Client Users */}
             <div>
               {loadingClientUsers ? (
-                <div className="py-6 text-center text-xs text-slate-500">Loading client users...</div>
+                <div className="py-4">
+                  <SkeletonRows count={3} />
+                </div>
               ) : clientUsers.length === 0 ? (
                 <div className="py-6 text-center text-xs text-slate-500">
                   No dedicated client users provisioned yet.
@@ -1809,7 +1743,9 @@ export function AgencyDashboardView({
             </div>
             <div className="p-6 overflow-y-auto flex-1">
               {loadingActivity ? (
-                <div className="py-8 text-center text-xs text-slate-500">Loading activity...</div>
+                <div className="py-4">
+                  <SkeletonRows count={4} />
+                </div>
               ) : activityLogs.length === 0 ? (
                 <div className="py-8 text-center text-xs text-slate-500">
                   No activity logged for this client account yet.

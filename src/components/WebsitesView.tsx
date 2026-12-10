@@ -12,6 +12,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, PageHeader, SkeletonCards } from './ui/Primitives';
 
 interface PageSection {
   type: 'services' | 'proof' | 'faq' | 'cta';
@@ -252,47 +253,39 @@ export function WebsitesView({ activeOrg, onNotify }: WebsitesViewProps) {
 
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold text-slate-900">Websites & Funnels</h1>
-          <p className="text-sm text-slate-600 mt-0.5">
-            Local service conversion pages with embedded CRM lead-capture forms and instant preview.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={handleSeedTemplates}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-blue-600" />
-            Load Starter Funnels
-          </button>
-          <button
-            type="button"
-            onClick={openNew}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-blue-600 text-white text-sm font-medium hover:bg-blue-700"
-          >
-            <Plus className="w-4 h-4" />
-            New Landing Page
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title="Websites & Funnels"
+        subtitle="Local service conversion pages with embedded CRM lead-capture forms and instant preview."
+        actions={
+          <>
+            <button
+              type="button"
+              onClick={handleSeedTemplates}
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-blue-600" />
+              <span>Load Starter Funnels</span>
+            </button>
+            <button
+              type="button"
+              onClick={openNew}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Landing Page</span>
+            </button>
+          </>
+        }
+      />
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-          Loading websites and funnels...
-        </div>
+        <SkeletonCards count={4} />
       ) : pages.length === 0 ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-          <Globe className="w-8 h-8 text-slate-300 mx-auto" />
-          <div className="text-sm font-semibold text-slate-900">No landing pages built yet</div>
-          <p className="text-xs text-slate-500 max-w-md mx-auto">
-            Load starter Roofing & HVAC funnels or create a custom local offer page linked to a CRM
-            lead form.
-          </p>
-        </div>
+        <EmptyState
+          icon={Globe}
+          title="No landing pages built yet"
+          description="Load starter Roofing & HVAC funnels or create a custom local offer page linked to a CRM lead form."
+        />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {pages.map((p) => (

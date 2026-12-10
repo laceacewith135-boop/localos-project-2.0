@@ -1,4 +1,13 @@
-import { ArrowRight, KeyRound, Lock, Mail, ShieldCheck } from 'lucide-react';
+import {
+  ArrowRight,
+  Building2,
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Mail,
+  ShieldCheck,
+} from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { ApiError, apiRequest, setLocalSessionToken } from '../lib/api';
 import { signInWithGoogle } from '../lib/firebase';
@@ -24,6 +33,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   const [agencyName, setAgencyName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [resetToken, setResetToken] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [devPreviewToken, setDevPreviewToken] = useState<string | null>(null);
@@ -113,83 +123,95 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
   }
 
   return (
-    <div className="min-h-screen grid lg:grid-cols-12 bg-slate-50">
-      {/* Left Architectural Brand Panel */}
-      <div className="lg:col-span-5 bg-[#0B1324] text-slate-100 p-8 lg:p-12 flex flex-col justify-between">
+    <div className="min-h-screen grid lg:grid-cols-12 bg-[#F6F8FB]">
+      <div className="lg:col-span-5 bg-[#0B1120] bg-arch-grid text-slate-100 p-8 lg:p-12 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-white/[0.08]">
         <div>
           <div className="flex items-center gap-3">
-            <div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-sm">
+            <div className="w-9 h-9 rounded-lg bg-blue-600 flex items-center justify-center text-white font-bold text-xs tracking-tight shadow-xs">
               LG
             </div>
-            <span className="text-lg font-semibold tracking-tight text-white">
-              LocalGrowth OS
-            </span>
+            <div>
+              <span className="text-base font-semibold tracking-tight text-white block leading-none">
+                LocalGrowth OS
+              </span>
+              <span className="text-[11px] text-slate-400 mt-1 block">
+                Agency &amp; Sub-Account Platform
+              </span>
+            </div>
           </div>
 
-          <div className="mt-12 max-w-md">
-            <p className="text-xs font-medium text-blue-400 tracking-wide">
-              Self-Hosted Agency Operating System
+          <div className="mt-14 max-w-md">
+            <p className="text-xs font-medium text-blue-400">
+              Multi-Client Operating System
             </p>
-            <h1 className="mt-3 text-3xl font-bold tracking-tight text-white leading-tight [text-wrap:balance]">
-              Run your local service marketing agency from one workspace.
+            <h1 className="mt-2.5 text-3xl font-bold tracking-tight text-white leading-[1.18]">
+              Run your local service agency and client workspaces in one system.
             </h1>
             <p className="mt-4 text-sm text-slate-300 leading-relaxed">
-              Built for agencies serving US roofing, plumbing, HVAC, electrical, and dental
-              businesses. Operate locally or deploy to the cloud with full multi-tenant isolation.
+              Purpose-built for agencies serving roofing, plumbing, HVAC, electrical, and dental
+              businesses. Manage pipelines, reviews, campaigns, and billing cleanly per client.
             </p>
           </div>
 
-          <div className="mt-10 space-y-6 max-w-md border-t border-slate-800 pt-8">
-            <div>
-              <h2 className="text-sm font-semibold text-white">
-                01. Multi-Tenant Workspace Isolation
-              </h2>
-              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                Every contact, deal, invoice, and integration check is scoped server-side by
-                organization membership and role permissions.
-              </p>
+          <div className="mt-12 space-y-6 max-w-md border-t border-white/[0.08] pt-8">
+            <div className="flex gap-3.5">
+              <span className="font-mono text-xs text-blue-400 mt-0.5 tabular-nums">01</span>
+              <div>
+                <h2 className="text-sm font-semibold text-white">
+                  Isolated Client Sub-Accounts
+                </h2>
+                <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                  Switch cleanly between Agency Mode and individual client workspaces with enforced
+                  role and module permissions.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-white">
-                02. Free-First Local Infrastructure
-              </h2>
-              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                PostgreSQL persistence, scrypt password security, and honest integration states with
-                zero fake delivery claims or hidden cloud fees.
-              </p>
+            <div className="flex gap-3.5">
+              <span className="font-mono text-xs text-blue-400 mt-0.5 tabular-nums">02</span>
+              <div>
+                <h2 className="text-sm font-semibold text-white">
+                  GBP, Reputation &amp; Pipeline Velocity
+                </h2>
+                <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                  Connect Google Business Profile, Calendar, and Gmail directly to real CRM leads,
+                  booking schedules, and review queues.
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-white">
-                03. Built for Local Service Retainers
-              </h2>
-              <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                Structured from day one for Google Business Profile audits, reputation tracking,
-                pipeline conversion, and recurring client billing.
-              </p>
+            <div className="flex gap-3.5">
+              <span className="font-mono text-xs text-blue-400 mt-0.5 tabular-nums">03</span>
+              <div>
+                <h2 className="text-sm font-semibold text-white">
+                  Client Portal &amp; Transparent Billing
+                </h2>
+                <p className="mt-1 text-xs text-slate-400 leading-relaxed">
+                  Deliver scoped client portals, recurring retainer invoices, and verifiable metrics
+                  with zero clutter.
+                </p>
+              </div>
             </div>
           </div>
         </div>
 
-        <div className="mt-10 pt-6 border-t border-slate-800/80 flex items-center gap-2 text-xs text-slate-400">
+        <div className="mt-10 pt-6 border-t border-white/[0.08] flex items-center gap-2 text-xs text-slate-400">
           <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
-          <span>Encrypted session tokens · Role-based access control · PostgreSQL backed</span>
+          <span>Tenant-isolated workspaces · Role-based access control</span>
         </div>
       </div>
 
-      {/* Right Authentication Form */}
       <div className="lg:col-span-7 flex items-center justify-center p-6 sm:p-12">
-        <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl p-8">
+        <div className="w-full max-w-[440px] bg-white border border-slate-200/90 rounded-2xl p-8 shadow-[0_8px_30px_rgba(15,23,42,0.05)]">
           <div className="mb-6">
-            <h2 className="text-2xl font-bold text-slate-900">
-              {mode === 'login' && 'Sign in to your agency'}
+            <h2 className="text-[22px] font-bold text-slate-900 tracking-tight">
+              {mode === 'login' && 'Sign in to your workspace'}
               {mode === 'register' && 'Create agency workspace'}
               {mode === 'forgot' && 'Reset your password'}
               {mode === 'reset' && 'Set a new password'}
             </h2>
-            <p className="mt-1.5 text-sm text-slate-600">
-              {mode === 'login' && 'Access your CRM, pipeline, and agency operations.'}
+            <p className="mt-1.5 text-sm text-slate-500">
+              {mode === 'login' && 'Access your agency dashboard, client accounts, and CRM.'}
               {mode === 'register' &&
-                'Set up your agency owner account and isolated organization database.'}
+                'Set up your agency owner profile and central organization workspace.'}
               {mode === 'forgot' &&
                 'Enter your account email to generate a time-limited reset token.'}
               {mode === 'reset' && 'Apply your reset token and choose a new password.'}
@@ -199,21 +221,21 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
           {errorMessage && (
             <div
               role="alert"
-              className="mb-5 p-3.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800"
+              className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 leading-relaxed"
             >
               {errorMessage}
             </div>
           )}
 
           {statusMessage && (
-            <div className="mb-5 p-3.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+            <div className="mb-5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 leading-relaxed">
               {statusMessage}
             </div>
           )}
 
           {devPreviewToken && mode === 'reset' && (
-            <div className="mb-5 p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              <p className="font-semibold">Local Development Reset Token</p>
+            <div className="mb-5 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              <p className="font-semibold">Development Reset Token</p>
               <p className="mt-1 break-all font-mono text-[11px]">{devPreviewToken}</p>
             </div>
           )}
@@ -224,7 +246,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 type="button"
                 onClick={handleGoogleLogin}
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50 transition-colors disabled:opacity-50"
+                className="w-full h-10 flex items-center justify-center gap-2.5 px-4 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50 hover:border-slate-400 disabled:opacity-50"
               >
                 <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path
@@ -249,7 +271,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
               <div className="my-5 flex items-center gap-3">
                 <div className="h-px flex-1 bg-slate-200" />
-                <span className="text-xs text-slate-400">or use agency email</span>
+                <span className="text-xs text-slate-400">or sign in with email</span>
                 <div className="h-px flex-1 bg-slate-200" />
               </div>
             </>
@@ -268,21 +290,24 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Jordan Taylor"
-                    className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                    className="w-full h-10 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">
                     Agency Name
                   </label>
-                  <input
-                    type="text"
-                    required
-                    value={agencyName}
-                    onChange={(e) => setAgencyName(e.target.value)}
-                    placeholder="Summit Local Digital"
-                    className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
-                  />
+                  <div className="relative">
+                    <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
+                    <input
+                      type="text"
+                      required
+                      value={agencyName}
+                      onChange={(e) => setAgencyName(e.target.value)}
+                      placeholder="Summit Local Digital"
+                      className="w-full h-10 pl-9 pr-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
+                    />
+                  </div>
                 </div>
               </>
             )}
@@ -293,14 +318,14 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   Email Address
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                   <input
                     type="email"
                     required
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="owner@agency.com"
-                    className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                    className="w-full h-10 pl-9 pr-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
                   />
                 </div>
               </div>
@@ -325,16 +350,24 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   )}
                 </div>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                  <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                   <input
-                    type="password"
+                    type={showPassword ? 'text' : 'password'}
                     required
                     minLength={mode === 'register' ? 8 : 1}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder={mode === 'register' ? 'Minimum 8 characters' : 'Enter password'}
-                    className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                    className="w-full h-10 pl-9 pr-10 rounded-lg border border-slate-300 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none"
                   />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((v) => !v)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    className="absolute right-2.5 top-2.5 p-1 text-slate-400 hover:text-slate-700 rounded"
+                  >
+                    {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
                 </div>
               </div>
             )}
@@ -346,14 +379,14 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     Reset Token
                   </label>
                   <div className="relative">
-                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                     <input
                       type="text"
                       required
                       value={resetToken}
                       onChange={(e) => setResetToken(e.target.value)}
                       placeholder="Paste reset token"
-                      className="w-full pl-9 pr-3.5 py-2 rounded-lg border border-slate-300 text-sm font-mono text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                      className="w-full h-10 pl-9 pr-3.5 rounded-lg border border-slate-300 text-sm font-mono text-slate-900 focus:border-blue-600 focus:outline-none"
                     />
                   </div>
                 </div>
@@ -368,7 +401,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
                     placeholder="Minimum 8 characters"
-                    className="w-full px-3.5 py-2 rounded-lg border border-slate-300 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-600 focus:border-transparent"
+                    className="w-full h-10 px-3.5 rounded-lg border border-slate-300 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
                   />
                 </div>
               </>
@@ -377,24 +410,24 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 transition-colors disabled:opacity-50"
+              className="w-full h-10 flex items-center justify-center gap-2 px-4 rounded-lg bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 disabled:opacity-50"
             >
               <span>
                 {loading
-                  ? 'Processing...'
+                  ? 'Signing in...'
                   : mode === 'login'
                     ? 'Sign In'
                     : mode === 'register'
                       ? 'Create Workspace'
                       : mode === 'forgot'
-                        ? 'Generate Reset Token'
+                        ? 'Send Reset Token'
                         : 'Update Password'}
               </span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
+          <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             {mode === 'login' ? (
               <>
                 <span>New to LocalGrowth OS?</span>

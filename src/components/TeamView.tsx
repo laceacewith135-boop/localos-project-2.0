@@ -14,6 +14,7 @@ import type {
   OrganizationSummary,
   TeamMember,
 } from '../types/os';
+import { PageHeader, SkeletonRows } from './ui/Primitives';
 
 interface TeamViewProps {
   activeOrg: OrganizationSummary;
@@ -179,35 +180,32 @@ export function TeamView({ activeOrg, activeRole, currentUserId, onNotify }: Tea
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Team Management & Permissions</h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Manage role-based access control and granular module permissions for {activeOrg.name}.
-          </p>
-        </div>
-
-        {isAdmin && (
-          <button
-            type="button"
-            onClick={() => setInviteOpen(true)}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shrink-0"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>Add Team Member</span>
-          </button>
-        )}
-      </div>
+      <PageHeader
+        title="Team Management & Permissions"
+        subtitle={`Manage role-based access control and granular module permissions for ${activeOrg.name}.`}
+        actions={
+          isAdmin ? (
+            <button
+              type="button"
+              onClick={() => setInviteOpen(true)}
+              className="h-9 inline-flex items-center gap-2 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 whitespace-nowrap shrink-0"
+            >
+              <UserPlus className="w-4 h-4" />
+              <span>Add Team Member</span>
+            </button>
+          ) : undefined
+        }
+      />
 
       {/* Team Members Table */}
-      <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <div className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <h2 className="text-sm font-semibold text-slate-900">Workspace Members</h2>
-          <span className="text-xs text-slate-500 tabular-nums">{members.length} total</span>
+          <span className="text-xs font-mono text-slate-500 tabular-nums">{members.length} total</span>
         </div>
 
         {loading ? (
-          <div className="p-6 text-xs text-slate-500">Loading workspace members...</div>
+          <SkeletonRows rows={4} />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">

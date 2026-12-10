@@ -7,6 +7,7 @@ import {
   Mail,
   MessageSquare,
   RefreshCw,
+  Settings,
   Star,
   Trash2,
   Users,
@@ -15,6 +16,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import { canManageOrganization } from '../lib/permissions';
 import type { DashboardPayload, NavSectionId, OrganizationSummary } from '../types/os';
+import {
+  KpiMetricCard,
+  PageHeader,
+  SegmentedControl,
+  SkeletonCards,
+} from './ui/Primitives';
 
 interface DashboardViewProps {
   activeOrg: OrganizationSummary;
@@ -78,7 +85,7 @@ export function DashboardView({
     setSampleBusy(true);
     try {
       await apiRequest('/api/organizations/current/sample-data', { method: 'POST' });
-      onNotify('Sample US local service dataset loaded into PostgreSQL.');
+      onNotify('Sample US local service dataset loaded into workspace.');
       await loadDashboard();
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Could not load sample data.', 'error');
@@ -114,87 +121,80 @@ export function DashboardView({
 
   return (
     <div className="space-y-6">
-      {/* Header & Date Filter Bar */}
-      <div className="flex flex-col xl:flex-row xl:items-center xl:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900 tracking-tight">
-            {activeOrg.accountType === 'SUB_ACCOUNT'
-              ? `${activeOrg.name} Dashboard`
-              : 'Agency Workspace Dashboard'}
-          </h1>
-          <p className="mt-1 text-xs text-slate-600">
-            {activeOrg.name} · {activeOrg.industryFocus}
-            {data ? ` · Window: ${data.dateRange.label}` : ''}
-          </p>
-        </div>
+      <PageHeader
+        title={
+          activeOrg.accountType === 'SUB_ACCOUNT'
+            ? `${activeOrg.name} Dashboard`
+            : 'Agency Workspace Dashboard'
+        }
+        subtitle={
+          <>
+            <span>{activeOrg.name}</span>
+            <span>·</span>
+            <span>{activeOrg.industryFocus}</span>
+            {data && (
+              <>
+                <span>·</span>
+                <span className="tabular-nums">Window: {data.dateRange.label}</span>
+              </>
+            )}
+          </>
+        }
+        actions={
+          <>
+            <SegmentedControl
+              ariaLabel="Date range"
+              value={range}
+              onChange={setRange}
+              options={[
+                { value: 'today', label: 'Today' },
+                { value: '7d', label: '7D' },
+                { value: '30d', label: '30D' },
+                { value: '90d', label: '90D' },
+                { value: 'custom', label: 'Custom' },
+              ]}
+            />
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center p-1 rounded-lg bg-slate-100 border border-slate-200">
-            {(
-              [
-                { key: 'today', label: 'Today' },
-                { key: '7d', label: 'Last 7 days' },
-                { key: '30d', label: 'Last 30 days' },
-                { key: '90d', label: 'Last 90 days' },
-                { key: 'custom', label: 'Custom' },
-              ] as const
-            ).map((opt) => (
-              <button
-                key={opt.key}
-                type="button"
-                onClick={() => setRange(opt.key)}
-                className={`px-3 py-1.5 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
-                  range === opt.key
-                    ? 'bg-white text-slate-900 shadow-sm'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
+            {range === 'custom' && (
+              <div className="flex items-center gap-1.5">
+                <input
+                  type="date"
+                  value={customStart}
+                  onChange={(e) => setCustomStart(e.target.value)}
+                  aria-label="Start date"
+                  className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                />
+                <span className="text-xs text-slate-400">to</span>
+                <input
+                  type="date"
+                  value={customEnd}
+                  onChange={(e) => setCustomEnd(e.target.value)}
+                  aria-label="End date"
+                  className="h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
+                />
+              </div>
+            )}
 
-          {range === 'custom' && (
-            <div className="flex items-center gap-2">
-              <input
-                type="date"
-                value={customStart}
-                onChange={(e) => setCustomStart(e.target.value)}
-                aria-label="Start date"
-                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
-              />
-              <span className="text-xs text-slate-400">to</span>
-              <input
-                type="date"
-                value={customEnd}
-                onChange={(e) => setCustomEnd(e.target.value)}
-                aria-label="End date"
-                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs text-slate-800"
-              />
-            </div>
-          )}
+            <button
+              type="button"
+              onClick={loadDashboard}
+              disabled={loading}
+              className="h-9 inline-flex items-center gap-1.5 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 hover:border-slate-300 whitespace-nowrap"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </>
+        }
+      />
 
-          <button
-            type="button"
-            onClick={loadDashboard}
-            disabled={loading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Sample Data Banner */}
       {data?.hasSampleData && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div className="bg-amber-50/90 border border-amber-200 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="flex items-start sm:items-center gap-2.5 text-xs text-amber-900">
             <Database className="w-4 h-4 text-amber-700 shrink-0 mt-0.5 sm:mt-0" />
             <span>
-              <strong>Sample Dataset Active:</strong> Metrics currently include sample US local
-              service business records (Roofing, Plumbing, HVAC, Electrical, Dental) for
-              evaluation.
+              <strong>Sample Dataset Active:</strong> Metrics include sample US local service
+              business records (Roofing, Plumbing, HVAC, Electrical, Dental) for evaluation.
             </span>
           </div>
           {canManage && (
@@ -202,7 +202,7 @@ export function DashboardView({
               type="button"
               onClick={handleClearSampleData}
               disabled={sampleBusy}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg bg-white border border-amber-300 text-xs font-semibold text-amber-900 hover:bg-amber-100 whitespace-nowrap shrink-0"
             >
               <Trash2 className="w-3.5 h-3.5" />
               <span>{sampleBusy ? 'Clearing...' : 'Clear Sample Data'}</span>
@@ -211,7 +211,6 @@ export function DashboardView({
         </div>
       )}
 
-      {/* Error State */}
       {error && (
         <div
           role="alert"
@@ -231,157 +230,111 @@ export function DashboardView({
         </div>
       )}
 
-      {/* Loading Skeleton */}
-      {loading && !data && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {Array.from({ length: 8 }).map((_, idx) => (
-            <div
-              key={idx}
-              className="h-28 bg-white border border-slate-200 rounded-xl p-5 animate-pulse"
-            >
-              <div className="h-3 w-24 bg-slate-200 rounded" />
-              <div className="mt-4 h-7 w-20 bg-slate-200 rounded" />
-            </div>
-          ))}
-        </div>
-      )}
+      {loading && !data && <SkeletonCards count={4} />}
 
-      {/* Empty Agency Welcome State */}
       {!loading && isEmptyAgency && (
-        <div className="bg-white border border-slate-200 rounded-xl p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+        <div className="bg-white border border-slate-200/90 rounded-xl p-8 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="max-w-xl">
-            <h2 className="text-lg font-semibold text-slate-900">
-              Your agency workspace is connected to PostgreSQL
+            <h2 className="text-base font-semibold text-slate-900">
+              Your workspace is ready for client operations
             </h2>
-            <p className="mt-2 text-sm text-slate-600 leading-relaxed">
+            <p className="mt-1.5 text-xs text-slate-600 leading-relaxed">
               No contacts, deals, or invoices have been recorded yet in{' '}
-              <span className="font-medium text-slate-900">{activeOrg.name}</span>. Complete your
-              agency profile and integration settings, or load a clearly labeled sample dataset to
-              inspect dashboard reporting immediately.
+              <span className="font-semibold text-slate-900">{activeOrg.name}</span>. Configure your
+              integrations and business profile, or load a sample local service dataset to explore
+              live reporting immediately.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
             {canManage && (
               <button
                 type="button"
                 onClick={handleLoadSampleData}
                 disabled={sampleBusy}
-                className="px-4 py-2.5 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
+                className="h-9 px-4 rounded-lg bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-50 whitespace-nowrap"
               >
-                {sampleBusy ? 'Loading Sample Data...' : 'Load Sample Agency Data'}
+                {sampleBusy ? 'Loading Sample Data...' : 'Load Sample Dataset'}
               </button>
             )}
             <button
               type="button"
               onClick={() => onNavigate('settings')}
-              className="px-4 py-2.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap"
             >
-              Configure Agency Settings
+              <Settings className="w-3.5 h-3.5 text-slate-400" />
+              <span>Workspace Settings</span>
             </button>
           </div>
         </div>
       )}
 
-      {/* Primary KPI Grid */}
       {m && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* Contacts & Leads */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                <span>Total Contacts</span>
-                <Users className="w-4 h-4 text-slate-400" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {m.totalContacts.toLocaleString()}
-              </div>
-              <div className="mt-2 text-xs text-slate-500 tabular-nums">
-                {m.newLeads} new · {m.qualifiedLeads} qualified · {m.activeClients} active clients
-              </div>
-            </div>
-
-            {/* Pipeline Opportunities */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                <span>Open Opportunities</span>
-                <CheckCircle2 className="w-4 h-4 text-slate-400" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {m.openOpportunities.toLocaleString()}
-              </div>
-              <div className="mt-2 text-xs text-slate-500 tabular-nums">
-                {formatCurrency(m.pipelineValueCents)} open · {m.dealsWon} won · {m.dealsLost} lost
-              </div>
-            </div>
-
-            {/* Revenue & MRR */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                <span>Total Revenue ({data.dateRange.label})</span>
-                <DollarSign className="w-4 h-4 text-slate-400" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {formatCurrency(m.totalRevenueCents)}
-              </div>
-              <div className="mt-2 text-xs text-slate-500 tabular-nums">
-                MRR: {formatCurrency(m.mrrCents)} · Outstanding:{' '}
-                {formatCurrency(m.outstandingInvoicesCents)} ({m.outstandingInvoicesCount})
-              </div>
-            </div>
-
-            {/* Schedule & Tasks */}
-            <div className="bg-white border border-slate-200 rounded-xl p-5">
-              <div className="flex items-center justify-between text-xs font-medium text-slate-500">
-                <span>Appointments & Tasks</span>
-                <Calendar className="w-4 h-4 text-slate-400" />
-              </div>
-              <div className="mt-2 text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                {m.upcomingAppointmentsCount} / {m.pendingTasksCount}
-              </div>
-              <div className="mt-2 text-xs text-slate-500 tabular-nums">
-                {m.upcomingAppointmentsCount} upcoming calls · {m.overdueTasksCount} overdue tasks
-              </div>
-            </div>
+            <KpiMetricCard
+              label="Total Contacts"
+              value={m.totalContacts.toLocaleString()}
+              icon={<Users className="w-4 h-4" />}
+              detail={`${m.newLeads} new · ${m.qualifiedLeads} qualified · ${m.activeClients} active`}
+            />
+            <KpiMetricCard
+              label="Open Opportunities"
+              value={m.openOpportunities.toLocaleString()}
+              icon={<CheckCircle2 className="w-4 h-4" />}
+              detail={`${formatCurrency(m.pipelineValueCents)} open · ${m.dealsWon} won · ${m.dealsLost} lost`}
+            />
+            <KpiMetricCard
+              label={`Revenue (${data.dateRange.label})`}
+              value={formatCurrency(m.totalRevenueCents)}
+              icon={<DollarSign className="w-4 h-4 text-emerald-600" />}
+              accentTone="success"
+              detail={`MRR ${formatCurrency(m.mrrCents)} · Outstanding ${formatCurrency(m.outstandingInvoicesCents)}`}
+            />
+            <KpiMetricCard
+              label="Appointments & Tasks"
+              value={`${m.upcomingAppointmentsCount} / ${m.pendingTasksCount}`}
+              icon={<Calendar className="w-4 h-4" />}
+              detail={`${m.upcomingAppointmentsCount} upcoming calls · ${m.overdueTasksCount} overdue tasks`}
+            />
           </div>
 
-          {/* Secondary Row: Email Performance & Reviews + Pipeline Breakdown */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             {/* Pipeline Funnel Breakdown */}
-            <div className="lg:col-span-7 bg-white border border-slate-200 rounded-xl p-6">
+            <div className="lg:col-span-7 bg-white border border-slate-200/90 rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <div className="flex items-center justify-between pb-4 border-b border-slate-100">
                 <div>
                   <h2 className="text-sm font-semibold text-slate-900">
                     Sales Pipeline Distribution
                   </h2>
-                  <p className="text-xs text-slate-500">
-                    Stage counts and total deal value from PostgreSQL
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Live stage counts and opportunity volume
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('pipeline')}
-                  className="text-xs font-medium text-blue-600 hover:text-blue-700"
+                  className="text-xs font-medium text-blue-600 hover:text-blue-700 whitespace-nowrap"
                 >
                   Open Pipeline
                 </button>
               </div>
 
               {activeStages.every((s) => s.count === 0) ? (
-                <div className="py-10 text-center text-xs text-slate-500">
+                <div className="py-12 text-center text-xs text-slate-500">
                   No deals recorded across pipeline stages yet.
                 </div>
               ) : (
-                <div className="mt-4 space-y-3">
+                <div className="mt-4 space-y-3.5">
                   {activeStages.slice(0, 8).map((stage) => {
                     const widthPct = Math.max(
                       stage.count > 0 ? 6 : 0,
                       Math.round((stage.valueCents / maxStageValue) * 100),
                     );
                     return (
-                      <div key={stage.id} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium text-slate-800">{stage.name}</span>
-                          <span className="text-slate-600 font-mono tabular-nums">
+                      <div key={stage.id} className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs gap-2">
+                          <span className="font-medium text-slate-800 truncate">{stage.name}</span>
+                          <span className="text-slate-600 font-mono tabular-nums shrink-0">
                             {stage.count} deals · {formatCurrency(stage.valueCents)}
                           </span>
                         </div>
@@ -406,7 +359,7 @@ export function DashboardView({
 
             {/* Email Campaign & Review Activity */}
             <div className="lg:col-span-5 space-y-4">
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-semibold text-slate-900">
                     Email Campaign Performance
@@ -434,14 +387,14 @@ export function DashboardView({
                   </div>
                 </div>
                 <p className="mt-3 text-[11px] text-slate-500">
-                  {m.emailCampaignsSent} campaigns sent in window · Verified delivery requires
-                  Mailpit or SMTP setup.
+                  {m.emailCampaignsSent} campaigns sent in period · Verified via connected email
+                  provider.
                 </p>
               </div>
 
-              <div className="bg-white border border-slate-200 rounded-xl p-5">
+              <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                 <div className="flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-slate-900">Review Activity</h2>
+                  <h2 className="text-sm font-semibold text-slate-900">Reputation Activity</h2>
                   <Star className="w-4 h-4 text-slate-400" />
                 </div>
                 <div className="mt-4 grid grid-cols-3 gap-4 pt-3 border-t border-slate-100">
@@ -467,7 +420,7 @@ export function DashboardView({
                 {data.recentReviews.length > 0 ? (
                   <div className="mt-3 pt-3 border-t border-slate-100 space-y-2">
                     {data.recentReviews.slice(0, 2).map((rev) => (
-                      <div key={rev.id} className="text-xs text-slate-600">
+                      <div key={rev.id} className="text-xs text-slate-600 truncate">
                         <span className="font-medium text-slate-900">{rev.reviewerName}</span> ·{' '}
                         <span className="font-mono tabular-nums">{rev.rating}/5</span> ·{' '}
                         <span className="text-slate-500">{rev.source}</span>
@@ -483,10 +436,8 @@ export function DashboardView({
             </div>
           </div>
 
-          {/* Operational Queues: Appointments, Tasks, Conversations, Activity */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            {/* Upcoming Appointments & Pending Tasks */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+            <div className="bg-white border border-slate-200/90 rounded-xl p-6 space-y-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <div>
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <h2 className="text-sm font-semibold text-slate-900">Upcoming Appointments</h2>
@@ -499,7 +450,7 @@ export function DashboardView({
                   </button>
                 </div>
                 {data.upcomingAppointments.length === 0 ? (
-                  <p className="py-4 text-xs text-slate-500">No upcoming appointments booked.</p>
+                  <p className="py-5 text-xs text-slate-500">No upcoming appointments booked.</p>
                 ) : (
                   <ul className="divide-y divide-slate-100">
                     {data.upcomingAppointments.map((apt) => (
@@ -510,7 +461,7 @@ export function DashboardView({
                           </div>
                           <div className="text-[11px] text-slate-500">{apt.appointmentType}</div>
                         </div>
-                        <span className="text-xs font-mono text-slate-600 tabular-nums shrink-0">
+                        <span className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
                           {new Date(apt.startsAt).toLocaleDateString()}
                         </span>
                       </li>
@@ -531,7 +482,7 @@ export function DashboardView({
                   </button>
                 </div>
                 {data.pendingTasks.length === 0 ? (
-                  <p className="py-4 text-xs text-slate-500">No pending tasks assigned.</p>
+                  <p className="py-5 text-xs text-slate-500">No pending tasks assigned.</p>
                 ) : (
                   <ul className="divide-y divide-slate-100">
                     {data.pendingTasks.map((task) => (
@@ -545,7 +496,7 @@ export function DashboardView({
                           </div>
                         </div>
                         {task.dueAt && (
-                          <span className="text-xs font-mono text-slate-600 tabular-nums shrink-0">
+                          <span className="text-xs font-mono text-slate-500 tabular-nums shrink-0">
                             Due {new Date(task.dueAt).toLocaleDateString()}
                           </span>
                         )}
@@ -556,15 +507,14 @@ export function DashboardView({
               </div>
             </div>
 
-            {/* Recent Conversations & Activity */}
-            <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+            <div className="bg-white border border-slate-200/90 rounded-xl p-6 space-y-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <div>
                 <div className="flex items-center justify-between pb-3 border-b border-slate-100">
                   <h2 className="text-sm font-semibold text-slate-900">Recent Conversations</h2>
                   <MessageSquare className="w-4 h-4 text-slate-400" />
                 </div>
                 {data.recentConversations.length === 0 ? (
-                  <p className="py-4 text-xs text-slate-500">No active conversation threads.</p>
+                  <p className="py-5 text-xs text-slate-500">No active conversation threads.</p>
                 ) : (
                   <ul className="divide-y divide-slate-100">
                     {data.recentConversations.map((conv) => (
@@ -573,7 +523,7 @@ export function DashboardView({
                           <span className="text-xs font-medium text-slate-900 truncate">
                             {conv.subject}
                           </span>
-                          <span className="text-[11px] text-slate-500 shrink-0">
+                          <span className="text-[11px] text-slate-500 shrink-0 tabular-nums">
                             {conv.channel}
                             {conv.unreadCount > 0 ? ` · ${conv.unreadCount} unread` : ''}
                           </span>
@@ -599,7 +549,7 @@ export function DashboardView({
                   </button>
                 </div>
                 {data.recentActivity.length === 0 ? (
-                  <p className="py-4 text-xs text-slate-500">No workspace events recorded yet.</p>
+                  <p className="py-5 text-xs text-slate-500">No workspace events recorded yet.</p>
                 ) : (
                   <ul className="divide-y divide-slate-100">
                     {data.recentActivity.slice(0, 6).map((act) => (

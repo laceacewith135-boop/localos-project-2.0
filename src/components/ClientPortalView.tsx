@@ -16,6 +16,7 @@ import {
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import type { OrganizationSummary } from '../types/os';
+import { EmptyState, PageHeader, SkeletonCards } from './ui/Primitives';
 
 interface PortalBusinessSummary {
   id: number;
@@ -161,12 +162,12 @@ export function ClientSnapshotReport({ snapshot }: { snapshot: ClientPortalSnaps
   return (
     <div className="space-y-6">
       {/* Client Summary Banner */}
-      <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div className="space-y-1">
-          <div className="text-[11px] font-medium text-blue-700 uppercase tracking-wider">
-            {snapshot.agency.name} • Client Deliverables Portal
+          <div className="text-xs font-medium text-blue-700">
+            {snapshot.agency.name} · Client Deliverables Portal
           </div>
-          <h2 className="text-lg font-bold text-slate-900">{snapshot.business.name}</h2>
+          <h2 className="text-lg font-bold tracking-tight text-slate-900">{snapshot.business.name}</h2>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
             <span>{snapshot.business.industry}</span>
             {(snapshot.business.city || snapshot.business.state) && (
@@ -491,9 +492,7 @@ export function PublicClientPortalPage({ token }: { token: string }) {
       </header>
       <main className="max-w-6xl mx-auto p-4 lg:p-8">
         {loading ? (
-          <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-            Loading client deliverables...
-          </div>
+          <SkeletonCards count={4} />
         ) : error || !snapshot ? (
           <div className="bg-white border border-red-200 rounded-xl p-10 text-center space-y-2">
             <div className="text-sm font-semibold text-red-800">Portal Access Unavailable</div>
@@ -617,49 +616,45 @@ export function ClientPortalView({ activeOrg, activeRole, onNotify }: ClientPort
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-        <div>
-          <h1 className="text-xl font-bold text-slate-900">Client Portal</h1>
-          <p className="mt-1 text-xs text-slate-600">
-            Preview client deliverables and issue revocable read-only share links scoped to one client business.
-          </p>
-        </div>
+      <PageHeader
+        title="Client Portal"
+        subtitle="Preview client deliverables and issue revocable read-only share links scoped to one client business."
+        actions={
+          <>
+            {businesses.length > 0 && (
+              <select
+                aria-label="Select client business"
+                value={selectedBizId}
+                onChange={(e) => {
+                  setSelectedBizId(e.target.value);
+                  loadPortal(e.target.value);
+                }}
+                className="h-9 px-3 rounded-lg border border-slate-200 bg-white text-xs text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+              >
+                {businesses.map((b) => (
+                  <option key={b.id} value={String(b.id)}>
+                    {b.name} ({b.status.replace(/_/g, ' ')})
+                  </option>
+                ))}
+              </select>
+            )}
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          {businesses.length > 0 && (
-            <select
-              aria-label="Select client business"
-              value={selectedBizId}
-              onChange={(e) => {
-                setSelectedBizId(e.target.value);
-                loadPortal(e.target.value);
-              }}
-              className="h-9 px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-800"
-            >
-              {businesses.map((b) => (
-                <option key={b.id} value={String(b.id)}>
-                  {b.name} ({b.status.replace(/_/g, ' ')})
-                </option>
-              ))}
-            </select>
-          )}
-
-          {canManage && businesses.length > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                setLinkBusinessId(selectedBizId || String(businesses[0]?.id ?? ''));
-                setModalOpen(true);
-              }}
-              className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Issue Share Link
-            </button>
-          )}
-        </div>
-      </div>
+            {canManage && businesses.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLinkBusinessId(selectedBizId || String(businesses[0]?.id ?? ''));
+                  setModalOpen(true);
+                }}
+                className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shadow-[0_1px_2px_rgba(15,23,42,0.06)]"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Issue Share Link</span>
+              </button>
+            )}
+          </>
+        }
+      />
 
       {/* One-time Token Banner */}
       {oneTimeToken && (
@@ -704,17 +699,13 @@ export function ClientPortalView({ activeOrg, activeRole, onNotify }: ClientPort
 
       {/* Main Content */}
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-xs text-slate-500">
-          Loading client portal snapshot...
-        </div>
+        <SkeletonCards count={4} />
       ) : !snapshot ? (
-        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center space-y-2">
-          <Briefcase className="w-7 h-7 text-slate-400 mx-auto" />
-          <div className="text-sm font-semibold text-slate-900">No Client Businesses Yet</div>
-          <p className="text-xs text-slate-600 max-w-md mx-auto">
-            Save a prospect in Lead Finder or add a client account in CRM to view deliverables and generate shareable client portal links.
-          </p>
-        </div>
+        <EmptyState
+          icon={Briefcase}
+          title="No Client Businesses Yet"
+          description="Save a prospect in Lead Finder or add a client account in CRM to view deliverables and generate shareable client portal links."
+        />
       ) : (
         <ClientSnapshotReport snapshot={snapshot} />
       )}

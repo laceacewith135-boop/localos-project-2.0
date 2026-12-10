@@ -1,6 +1,7 @@
 import { ArrowLeft, Database, Layers, Settings } from 'lucide-react';
 import type { NavSectionId } from '../types/os';
 import { findNavItem } from './Sidebar';
+import { PageHeader } from './ui/Primitives';
 
 interface PhaseModuleViewProps {
   section: NavSectionId;
@@ -191,25 +192,22 @@ export function PhaseModuleView({ section, onNavigate }: PhaseModuleViewProps) {
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <div className="text-xs font-medium text-blue-700">
-            Phase {nav.phase} Implementation Milestone
-          </div>
-          <h1 className="mt-1 text-xl font-bold text-slate-900">{nav.label}</h1>
-        </div>
+      <PageHeader
+        title={nav.label}
+        subtitle={`Phase ${nav.phase} Implementation Milestone`}
+        actions={
+          <button
+            type="button"
+            onClick={() => onNavigate('dashboard')}
+            className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Dashboard</span>
+          </button>
+        }
+      />
 
-        <button
-          type="button"
-          onClick={() => onNavigate('dashboard')}
-          className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" />
-          <span>Back to Dashboard</span>
-        </button>
-      </div>
-
-      <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
+      <div className="bg-white border border-slate-200/90 rounded-xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-6">
         <p className="text-sm text-slate-700 leading-relaxed">{spec.summary}</p>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-100">
