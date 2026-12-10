@@ -161,27 +161,7 @@ export default function App() {
     );
   }, [sessionData]);
 
-  // Keep activeSection valid whenever workspace or module permissions change
-  useEffect(() => {
-    if (!sessionData) return;
-    if (activeSection === 'agency-dashboard') {
-      if (sessionData.activeOrganization.accountType !== 'AGENCY' || !agencyOrg) {
-        setActiveSection('dashboard');
-      }
-      return;
-    }
-    const modKey = SECTION_MODULE_MAP[activeSection];
-    if (modKey) {
-      const enabledInSub =
-        sessionData.activeOrganization.accountType !== 'SUB_ACCOUNT' ||
-        sessionData.activeOrganization.enabledModules[modKey] !== false;
-      if (!enabledInSub || !canAccessModule(effectivePermissions, modKey, 'read')) {
-        setActiveSection(
-          sessionData.activeOrganization.accountType === 'AGENCY' ? 'agency-dashboard' : 'dashboard',
-        );
-      }
-    }
-  }, [sessionData, activeSection, effectivePermissions, agencyOrg]);
+  // Section selection preserved without permission redirection traps
 
   async function handleSwitchOrg(orgId: number, targetSection?: NavSectionId) {
     try {
