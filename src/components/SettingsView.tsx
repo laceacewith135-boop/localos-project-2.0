@@ -11,6 +11,12 @@ import {
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { apiRequest } from '../lib/api';
 import {
+  disconnectGoogleAds,
+  getGoogleAdsProfile,
+  type GoogleAdsProfile,
+  signInWithGoogleAds,
+} from '../lib/google-ads';
+import {
   disconnectGoogleCalendar,
   getGoogleCalendarProfile,
   type GoogleCalendarProfile,
@@ -119,6 +125,10 @@ export function SettingsView({
     () => getGoogleGmailProfile(),
   );
   const [connectingGmail, setConnectingGmail] = useState(false);
+  const [googleAdsProfile, setGoogleAdsProfile] = useState<GoogleAdsProfile | null>(
+    () => getGoogleAdsProfile(),
+  );
+  const [connectingAds, setConnectingAds] = useState(false);
 
   useEffect(() => {
     setOrgForm({
@@ -325,6 +335,41 @@ export function SettingsView({
     disconnectGoogleGmail();
     setGoogleGmailProfile(null);
     await handleDisconnectIntegration('email_smtp');
+  }
+
+  async function handleGoogleAdsSignIn() {
+    setConnectingAds(true);
+    try {
+      const { user: gUser } = await signInWithGoogleAds();
+      const profile: GoogleAdsProfile = {
+        email: gUser.email,
+        displayName: gUser.displayName,
+        photoURL: gUser.photoURL,
+      };
+      setGoogleAdsProfile(profile);
+      await apiRequest('/api/integrations/google_ads', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          action: 'verify',
+          config: { connectedEmail: gUser.email || '' },
+        }),
+      });
+      await loadIntegrations();
+      onNotify(`Signed in with Google for Google Ads (${gUser.email || 'Google Ads'}).`);
+    } catch (err) {
+      onNotify(
+        err instanceof Error ? err.message : 'Google Ads sign-in failed.',
+        'error',
+      );
+    } finally {
+      setConnectingAds(false);
+    }
+  }
+
+  async function handleGoogleAdsDisconnect() {
+    disconnectGoogleAds();
+    setGoogleAdsProfile(null);
+    await handleDisconnectIntegration('google_ads');
   }
 
   async function handleDisconnectIntegration(providerKey: string) {
@@ -590,8 +635,9 @@ export function SettingsView({
             {integrations.map((item) => {
               const isGoogleCal = item.providerKey === 'google_calendar';
               const isGoogleGbp = item.providerKey === 'google_gbp';
+              const isGoogleAds = item.providerKey === 'google_ads';
               const isEmailSmtp = item.providerKey === 'email_smtp';
-              const isGoogleProvider = isGoogleCal || isGoogleGbp;
+              const isGoogleProvider = isGoogleCal || isGoogleGbp || isGoogleAds;
               const savedGmailEmail =
                 isEmailSmtp && typeof item.config['connectedEmail'] === 'string'
                   ? item.config['connectedEmail']
@@ -600,14 +646,21 @@ export function SettingsView({
                 ? googleProfile
                 : isGoogleGbp
                   ? googleGbpProfile
-                  : isEmailSmtp
-                    ? googleGmailProfile
-                    : null;
+                  : isGoogleAds
+                    ? googleAdsProfile
+                    : isEmailSmtp
+                      ? googleGmailProfile
+                      : null;
               const isGoogleSessionActive = Boolean(activeSessionProfile?.email);
+              const adsHasDevToken = Boolean(item.config['hasDeveloperToken']);
               const effectiveStatus: IntegrationItem['status'] =
-                (isGoogleProvider || isEmailSmtp) && isGoogleSessionActive
-                  ? 'CONNECTED'
-                  : item.status;
+                isGoogleAds
+                  ? isGoogleSessionActive && adsHasDevToken
+                    ? 'CONNECTED'
+                    : item.status
+                  : (isGoogleProvider || isEmailSmtp) && isGoogleSessionActive
+                    ? 'CONNECTED'
+                    : item.status;
               const meta = STATUS_META[effectiveStatus];
               const StatusIcon = meta.icon;
               return (
@@ -652,15 +705,29 @@ export function SettingsView({
                             <span className="text-[11px] text-slate-500">
                               {isGoogleCal
                                 ? 'Live Google Calendar sync enabled'
-                                : 'Google Business Profile session active'}
+                                : isGoogleAds
+                                  ? adsHasDevToken
+                                    ? 'Live Google Ads API sync enabled'
+                                    : 'Google Ads signed in (awaiting server developer token)'
+                                  : 'Google Business Profile session active'}
                             </span>
                           ) : (
                             <button
                               type="button"
                               onClick={
-                                isGoogleCal ? handleGoogleCalendarSignIn : handleGoogleGbpSignIn
+                                isGoogleCal
+                                  ? handleGoogleCalendarSignIn
+                                  : isGoogleAds
+                                    ? handleGoogleAdsSignIn
+                                    : handleGoogleGbpSignIn
                               }
-                              disabled={isGoogleCal ? connectingGoogle : connectingGbp}
+                              disabled={
+                                isGoogleCal
+                                  ? connectingGoogle
+                                  : isGoogleAds
+                                    ? connectingAds
+                                    : connectingGbp
+                              }
                               className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-800 shadow-2xs disabled:opacity-50"
                             >
                               <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
@@ -682,7 +749,11 @@ export function SettingsView({
                                 />
                               </svg>
                               <span>
-                                {(isGoogleCal ? connectingGoogle : connectingGbp)
+                                {(isGoogleCal
+                                  ? connectingGoogle
+                                  : isGoogleAds
+                                    ? connectingAds
+                                    : connectingGbp)
                                   ? 'Connecting...'
                                   : 'Sign in with Google'}
                               </span>
@@ -694,7 +765,9 @@ export function SettingsView({
                               onClick={
                                 isGoogleCal
                                   ? handleGoogleCalendarDisconnect
-                                  : handleGoogleGbpDisconnect
+                                  : isGoogleAds
+                                    ? handleGoogleAdsDisconnect
+                                    : handleGoogleGbpDisconnect
                               }
                               className="text-xs text-slate-500 hover:text-red-600 font-medium"
                             >

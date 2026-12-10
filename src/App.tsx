@@ -13,6 +13,7 @@ import { DashboardView } from './components/DashboardView';
 import { EmailMarketingView } from './components/EmailMarketingView';
 import { FormsView } from './components/FormsView';
 import { GbpView } from './components/GbpView';
+import { GoogleAdsView } from './components/GoogleAdsView';
 import { LeadFinderView } from './components/LeadFinderView';
 import { PaymentsView } from './components/PaymentsView';
 import { PhaseModuleView } from './components/PhaseModuleView';
@@ -27,6 +28,7 @@ import { TeamView } from './components/TeamView';
 import { TopBar } from './components/TopBar';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { WebsitesView } from './components/WebsitesView';
+import { PublicWebsitePage } from './components/website-studio/PublicWebsitePage';
 import {
   apiRequest,
   getLocalSessionToken,
@@ -76,6 +78,7 @@ const SECTION_MODULE_MAP: Partial<Record<NavSectionId, ModuleKey>> = {
   calendar: 'calendar',
   reputation: 'reputation',
   gbp: 'gbp',
+  'google-ads': 'google_ads',
   websites: 'websites',
   forms: 'forms',
   social: 'social',
@@ -224,6 +227,56 @@ export default function App() {
     setActiveSection('dashboard');
   }
 
+  const publicSiteContext =
+    typeof window !== 'undefined'
+      ? (
+          window as unknown as {
+            __LOCALGROWTH_SITE_CONTEXT__?: {
+              orgSlug: string;
+              siteSlug: string;
+              pageSlug?: string;
+            };
+          }
+        ).__LOCALGROWTH_SITE_CONTEXT__
+      : undefined;
+
+  if (publicSiteContext?.orgSlug && publicSiteContext?.siteSlug) {
+    return (
+      <PublicWebsitePage
+        orgSlug={publicSiteContext.orgSlug}
+        siteSlug={publicSiteContext.siteSlug}
+        initialPageSlug={publicSiteContext.pageSlug}
+      />
+    );
+  }
+
+  if (typeof window !== 'undefined') {
+    const pathMatch = window.location.pathname.match(/^\/site\/([^/]+)\/([^/]+)(?:\/([^/]+))?\/?$/);
+    if (pathMatch) {
+      return (
+        <PublicWebsitePage
+          orgSlug={decodeURIComponent(pathMatch[1])}
+          siteSlug={decodeURIComponent(pathMatch[2])}
+          initialPageSlug={pathMatch[3] ? decodeURIComponent(pathMatch[3]) : undefined}
+        />
+      );
+    }
+
+    const querySite = new URLSearchParams(window.location.search).get('site');
+    if (querySite && querySite.includes('/')) {
+      const [orgSlug, siteSlug, pageSlug] = querySite.split('/');
+      if (orgSlug && siteSlug) {
+        return (
+          <PublicWebsitePage
+            orgSlug={orgSlug}
+            siteSlug={siteSlug}
+            initialPageSlug={pageSlug}
+          />
+        );
+      }
+    }
+  }
+
   const publicPortalToken =
     typeof window !== 'undefined'
       ? new URLSearchParams(window.location.search).get('portal')
@@ -266,6 +319,7 @@ export default function App() {
     'calendar',
     'reputation',
     'gbp',
+    'google-ads',
     'tasks',
     'websites',
     'forms',
@@ -421,6 +475,14 @@ export default function App() {
 
             {activeSection === 'gbp' && (
               <GbpView activeOrg={sessionData.activeOrganization} onNotify={notify} />
+            )}
+
+            {activeSection === 'google-ads' && (
+              <GoogleAdsView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onNotify={notify}
+              />
             )}
 
             {activeSection === 'tasks' && (

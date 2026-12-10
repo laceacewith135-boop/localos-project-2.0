@@ -58,6 +58,23 @@ router.get(
             lastError: ollamaStatus.error,
           };
         }
+        if (item.providerKey === 'google_ads') {
+          const hasDeveloperToken = Boolean(process.env['GOOGLE_ADS_DEVELOPER_TOKEN']?.trim());
+          const hasOAuthEmail = Boolean(
+            typeof item.config['connectedEmail'] === 'string' && item.config['connectedEmail'].trim(),
+          );
+          return {
+            ...item,
+            status:
+              hasOAuthEmail && hasDeveloperToken
+                ? 'CONNECTED'
+                : 'NEEDS_AUTH',
+            config: {
+              ...item.config,
+              hasDeveloperToken,
+            },
+          };
+        }
         return item;
       }),
     );
@@ -115,7 +132,9 @@ router.patch(
 
       if (parsed.data.action === 'disconnect') {
         nextStatus =
-          providerKey === 'google_gbp' || providerKey === 'google_calendar'
+          providerKey === 'google_gbp' ||
+          providerKey === 'google_calendar' ||
+          providerKey === 'google_ads'
             ? 'NEEDS_AUTH'
             : 'NOT_CONNECTED';
         nextConfig = {};
@@ -200,6 +219,31 @@ router.patch(
           nextStatus = 'NEEDS_AUTH';
           nextError =
             'Use "Sign in with Google" on this card or in GBP Audits to connect your Google Business Profile account.';
+        }
+      } else if (providerKey === 'google_ads') {
+        const hasDeveloperToken = Boolean(process.env['GOOGLE_ADS_DEVELOPER_TOKEN']?.trim());
+        if (parsed.data.action === 'verify') {
+          const connectedEmail =
+            typeof parsed.data.config['connectedEmail'] === 'string'
+              ? parsed.data.config['connectedEmail'].trim().slice(0, 160)
+              : '';
+          nextStatus = hasDeveloperToken ? 'CONNECTED' : 'NEEDS_AUTH';
+          nextError = hasDeveloperToken
+            ? connectedEmail
+              ? `Signed in with Google (${connectedEmail}) and server Developer Token verified for Google Ads sync.`
+              : 'Signed in with Google and server Developer Token verified for Google Ads sync.'
+            : connectedEmail
+              ? `Signed in with Google (${connectedEmail}). Configure GOOGLE_ADS_DEVELOPER_TOKEN in server environment variables to enable live Google Ads API sync.`
+              : 'Google Ads sign-in verified. Configure GOOGLE_ADS_DEVELOPER_TOKEN on the server for live Google Ads API sync.';
+          nextConfig = {
+            ...(existing[0].config || {}),
+            ...(connectedEmail ? { connectedEmail } : {}),
+            hasDeveloperToken,
+          };
+        } else {
+          nextStatus = 'NEEDS_AUTH';
+          nextError =
+            'Use "Sign in with Google" on this card or in Google Ads to authorize client ad account linking and sync.';
         }
       } else if (providerKey === 'email_smtp') {
         if (parsed.data.action === 'verify') {

@@ -73,6 +73,7 @@ export const MODULE_KEYS = [
   'automation',
   'calendar',
   'gbp',
+  'google_ads',
   'reputation',
   'websites',
   'forms',
@@ -104,6 +105,11 @@ export const TOGGLEABLE_MODULE_META: Array<{
   { key: 'automation', label: 'Automations', description: 'Trigger-based workflows and webhooks' },
   { key: 'calendar', label: 'Calendar', description: 'Appointment scheduling and booking rules' },
   { key: 'gbp', label: 'GBP Management', description: 'Google Business Profile audits and action plans' },
+  {
+    key: 'google_ads',
+    label: 'Google Ads & Paid/Organic',
+    description: 'Client Google Ads account linking, local visibility campaigns, and paid vs. organic reporting',
+  },
   { key: 'reputation', label: 'Reputation Management', description: 'Review monitoring, replies, and requests' },
   { key: 'websites', label: 'Websites & Funnels', description: 'Landing pages and local conversion sites' },
   { key: 'forms', label: 'Forms & Surveys', description: 'Lead capture forms and submissions' },
@@ -125,6 +131,7 @@ export const DEFAULT_ENABLED_MODULES: EnabledModulesMap = {
   automation: true,
   calendar: true,
   gbp: true,
+  google_ads: true,
   reputation: true,
   websites: true,
   forms: true,
@@ -208,6 +215,7 @@ function getDefaultRolePermission(role: string, moduleKey: ModuleKey): ModulePer
       case 'payments':
       case 'email_marketing':
       case 'gbp':
+      case 'google_ads':
       case 'reputation':
       case 'social':
       case 'calendar':
@@ -246,6 +254,7 @@ function getDefaultRolePermission(role: string, moduleKey: ModuleKey): ModulePer
         return 'WRITE';
       case 'dashboard':
       case 'email_marketing':
+      case 'google_ads':
       case 'websites':
       case 'forms':
       case 'reports':
@@ -272,6 +281,7 @@ function getDefaultRolePermission(role: string, moduleKey: ModuleKey): ModulePer
         return 'WRITE';
       case 'dashboard':
       case 'reports':
+      case 'google_ads':
       case 'email_marketing':
       case 'websites':
       case 'forms':
@@ -290,6 +300,7 @@ function getDefaultRolePermission(role: string, moduleKey: ModuleKey): ModulePer
       case 'email_marketing':
       case 'automation':
       case 'gbp':
+      case 'google_ads':
       case 'reputation':
       case 'websites':
       case 'forms':

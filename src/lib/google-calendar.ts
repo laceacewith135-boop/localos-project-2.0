@@ -26,6 +26,14 @@ export interface GoogleCalendarEvent {
     timeZone?: string;
   };
   htmlLink?: string;
+  hangoutLink?: string;
+  conferenceData?: {
+    entryPoints?: Array<{
+      entryPointType?: string;
+      uri?: string;
+      label?: string;
+    }>;
+  };
   location?: string;
   status?: string;
   attendees?: Array<{ email: string; displayName?: string; responseStatus?: string }>;
@@ -185,18 +193,26 @@ export async function createGoogleCalendarEvent(
     endsAt: string;
     location?: string;
     attendees?: string[];
+    meetingUri?: string;
+    addGoogleMeet?: boolean;
   },
 ): Promise<GoogleCalendarEvent> {
-  const body = {
+  const safeMeetUrl = payload.meetingUri?.trim() || '';
+  const descriptionParts = [
+    payload.description || 'Created via LocalGrowth OS Agency Calendar',
+    safeMeetUrl ? `Google Meet Video Call: ${safeMeetUrl}` : '',
+  ].filter(Boolean);
+
+  const body: Record<string, unknown> = {
     summary: payload.title,
-    description: payload.description || 'Created via LocalGrowth OS Agency Calendar',
+    description: descriptionParts.join('\n\n'),
     start: {
       dateTime: new Date(payload.startsAt).toISOString(),
     },
     end: {
       dateTime: new Date(payload.endsAt).toISOString(),
     },
-    location: payload.location || '',
+    location: payload.location || safeMeetUrl || '',
     attendees: payload.attendees?.filter(Boolean).map((email) => ({ email })),
     reminders: {
       useDefault: false,
@@ -207,18 +223,26 @@ export async function createGoogleCalendarEvent(
     },
   };
 
-  const res = await fetch(
-    'https://www.googleapis.com/calendar/v3/calendars/primary/events',
-    {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
+  let endpoint = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+  if (payload.addGoogleMeet && !safeMeetUrl) {
+    body['conferenceData'] = {
+      createRequest: {
+        requestId: `lgos-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+        conferenceSolutionKey: { type: 'hangoutsMeet' },
       },
-      body: JSON.stringify(body),
+    };
+    endpoint = `${endpoint}?conferenceDataVersion=1`;
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
     },
-  );
+    body: JSON.stringify(body),
+  });
 
   if (res.status === 401) {
     cachedAccessToken = null;

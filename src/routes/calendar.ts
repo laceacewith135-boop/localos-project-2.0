@@ -28,6 +28,18 @@ import {
 const router = Router();
 router.use(requireAuth, requireOrganization, requireModuleAccess('calendar', 'read'));
 
+function sanitizeHttpsUrl(raw?: string): { ok: boolean; value: string } {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return { ok: true, value: '' };
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return { ok: false, value: '' };
+    return { ok: true, value: parsed.toString() };
+  } catch {
+    return { ok: false, value: '' };
+  }
+}
+
 const appointmentSchema = z.object({
   title: z.string().trim().min(2).max(160),
   appointmentType: z.string().trim().min(2).max(80).default('GBP Discovery Call'),
@@ -36,6 +48,7 @@ const appointmentSchema = z.object({
   contactId: z.number().int().positive().nullable().optional(),
   hostUserId: z.number().int().positive().nullable().optional(),
   notes: z.string().trim().max(2000).default(''),
+  meetingUrl: z.string().trim().max(500).optional(),
   reminderMinutes: z.number().int().min(0).max(1440).default(30),
   createFollowUpTask: z.boolean().optional(),
 });
@@ -47,6 +60,7 @@ const updateAppointmentSchema = z.object({
   durationMinutes: z.number().int().min(10).max(240).optional(),
   status: z.enum(['SCHEDULED', 'COMPLETED', 'CANCELLED']).optional(),
   notes: z.string().trim().max(2000).optional(),
+  meetingUrl: z.string().trim().max(500).optional(),
 });
 
 const settingsSchema = z.object({
@@ -232,6 +246,12 @@ router.post(
         return;
       }
 
+      const checkedUrl = sanitizeHttpsUrl(data.meetingUrl);
+      if (!checkedUrl.ok) {
+        res.status(400).json({ error: 'Meeting URL must be a valid https:// link.' });
+        return;
+      }
+
       const [created] = await db
         .insert(appointments)
         .values({
@@ -244,6 +264,7 @@ router.post(
           endsAt,
           status: 'SCHEDULED',
           notes: data.notes,
+          meetingUrl: checkedUrl.value,
           reminderMinutes: data.reminderMinutes,
           followUpReminderAt: new Date(endsAt.getTime() + 24 * 60 * 60_000),
         })
@@ -337,6 +358,16 @@ router.patch(
         nextEnd = new Date(nextStart.getTime() + durMs);
       }
 
+      let nextMeetingUrl = existing.meetingUrl;
+      if (data.meetingUrl !== undefined) {
+        const checkedUrl = sanitizeHttpsUrl(data.meetingUrl);
+        if (!checkedUrl.ok) {
+          res.status(400).json({ error: 'Meeting URL must be a valid https:// link.' });
+          return;
+        }
+        nextMeetingUrl = checkedUrl.value;
+      }
+
       const [updated] = await db
         .update(appointments)
         .set({
@@ -346,6 +377,7 @@ router.patch(
             : {}),
           ...(data.status !== undefined ? { status: data.status } : {}),
           ...(data.notes !== undefined ? { notes: data.notes } : {}),
+          ...(data.meetingUrl !== undefined ? { meetingUrl: nextMeetingUrl } : {}),
           startsAt: nextStart,
           endsAt: nextEnd,
         })

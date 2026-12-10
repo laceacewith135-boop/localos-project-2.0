@@ -14,6 +14,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
@@ -29,8 +30,15 @@ import {
   getGoogleCalendarProfile,
   signInWithGoogleCalendar,
 } from '../lib/google-calendar';
+import {
+  createGoogleMeetSpace,
+  extractMeetUrlFromText,
+  getGoogleMeetAccessToken,
+  sanitizeMeetingUrl,
+} from '../lib/google-meet';
 import type { OrganizationSummary, TeamMember } from '../types/os';
 import { PageHeader, SegmentedControl, SkeletonRows, StatusIndicator } from './ui/Primitives';
+import { MeetShowcaseModal, type ShowcaseWebsiteOption } from './website-studio/MeetShowcaseModal';
 
 interface AppointmentRow {
   id: number;
@@ -42,6 +50,7 @@ interface AppointmentRow {
   endsAt: string;
   status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
   notes: string;
+  meetingUrl?: string;
   reminderMinutes: number;
   followUpReminderAt: string | null;
   contactName: string | null;
@@ -123,6 +132,8 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
   const [prospectFollowUps, setProspectFollowUps] = useState<ProspectFollowUp[]>([]);
   const [contacts, setContacts] = useState<ContactOption[]>([]);
   const [members, setMembers] = useState<TeamMember[]>([]);
+  const [studioWebsites, setStudioWebsites] = useState<ShowcaseWebsiteOption[]>([]);
+  const [meetShowcaseOpen, setMeetShowcaseOpen] = useState(false);
 
   // Google Calendar Integration State
   const [googleProfile, setGoogleProfile] = useState<GoogleCalendarProfile | null>(() =>
@@ -148,6 +159,8 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
     contactId: '',
     hostUserId: '',
     notes: '',
+    meetingUrl: '',
+    addGoogleMeet: true,
     reminderMinutes: 30,
     createFollowUpTask: true,
     syncToGoogle: true,
@@ -161,6 +174,7 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
     durationMinutes: 30,
     status: 'SCHEDULED' as AppointmentRow['status'],
     notes: '',
+    meetingUrl: '',
   });
 
   const [rulesOpen, setRulesOpen] = useState(false);
@@ -172,7 +186,7 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
   const loadCalendar = useCallback(async () => {
     setLoading(true);
     try {
-      const [calRes, contactRes, teamRes] = await Promise.all([
+      const [calRes, contactRes, teamRes, studioRes] = await Promise.all([
         apiRequest<{
           appointments: AppointmentRow[];
           settings: CalendarSettings;
@@ -180,6 +194,17 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
         }>('/api/calendar'),
         apiRequest<{ contacts: ContactOption[] }>('/api/contacts?limit=100'),
         apiRequest<{ members: TeamMember[] }>('/api/organizations/current/team'),
+        apiRequest<{
+          websites: Array<{
+            id: number;
+            name: string;
+            slug: string;
+            industry: string;
+            status: string;
+            businessId?: number | null;
+            pages?: unknown[];
+          }>;
+        }>('/api/sites/studio').catch(() => ({ websites: [] })),
       ]);
       setAppointments(calRes.appointments);
       setSettings(calRes.settings);
@@ -187,6 +212,17 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
       setProspectFollowUps(calRes.prospectFollowUps);
       setContacts(contactRes.contacts);
       setMembers(teamRes.members);
+      setStudioWebsites(
+        (studioRes.websites || []).map((w) => ({
+          id: w.id,
+          name: w.name,
+          slug: w.slug,
+          industry: w.industry,
+          status: w.status,
+          pagesCount: w.pages?.length,
+          businessId: w.businessId,
+        })),
+      );
     } catch (err) {
       onNotify(err instanceof Error ? err.message : 'Failed to load calendar.', 'error');
     } finally {
@@ -274,6 +310,7 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
         description: `LocalGrowth OS Appointment (${appt.appointmentType})${appt.contactName ? ` with ${appt.contactName}` : ''}\n\n${appt.notes || ''}`.trim(),
         startsAt: appt.startsAt,
         endsAt: appt.endsAt,
+        meetingUri: appt.meetingUrl || undefined,
       });
       onNotify(`Synced "${appt.title}" to your Google Calendar!`, 'success');
       await loadGoogleEvents();
@@ -316,6 +353,8 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
       startsAt: toLocalDateTimeInput(d),
       title: '',
       notes: '',
+      meetingUrl: '',
+      addGoogleMeet: Boolean(getGoogleMeetAccessToken() || getGoogleCalendarAccessToken()),
       syncToGoogle: Boolean(getGoogleCalendarAccessToken()),
     }));
     setBookOpen(true);
@@ -335,6 +374,7 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
       ),
       status: appt.status,
       notes: appt.notes,
+      meetingUrl: appt.meetingUrl || '',
     });
   }
 
@@ -347,39 +387,74 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
         new Date(bookForm.startsAt).getTime() + Number(bookForm.durationMinutes) * 60_000,
       ).toISOString();
 
-      await apiRequest('/api/calendar/appointments', {
-        method: 'POST',
-        body: JSON.stringify({
-          title: bookForm.title,
-          appointmentType: bookForm.appointmentType,
-          startsAt: startsAtIso,
-          durationMinutes: Number(bookForm.durationMinutes),
-          contactId: bookForm.contactId ? Number(bookForm.contactId) : null,
-          hostUserId: bookForm.hostUserId ? Number(bookForm.hostUserId) : null,
-          notes: bookForm.notes,
-          reminderMinutes: Number(bookForm.reminderMinutes),
-          createFollowUpTask: bookForm.createFollowUpTask,
-        }),
-      });
+      let resolvedMeetingUrl = sanitizeMeetingUrl(bookForm.meetingUrl);
+      const meetToken = getGoogleMeetAccessToken();
+      if (!resolvedMeetingUrl && bookForm.addGoogleMeet && meetToken) {
+        try {
+          const space = await createGoogleMeetSpace(meetToken, { accessType: 'OPEN' });
+          resolvedMeetingUrl = space.meetingUri;
+        } catch (meetErr) {
+          console.warn('Direct Google Meet space creation skipped:', meetErr);
+        }
+      }
+
+      const createdRes = await apiRequest<{ appointment: AppointmentRow }>(
+        '/api/calendar/appointments',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            title: bookForm.title,
+            appointmentType: bookForm.appointmentType,
+            startsAt: startsAtIso,
+            durationMinutes: Number(bookForm.durationMinutes),
+            contactId: bookForm.contactId ? Number(bookForm.contactId) : null,
+            hostUserId: bookForm.hostUserId ? Number(bookForm.hostUserId) : null,
+            notes: bookForm.notes,
+            meetingUrl: resolvedMeetingUrl,
+            reminderMinutes: Number(bookForm.reminderMinutes),
+            createFollowUpTask: bookForm.createFollowUpTask,
+          }),
+        },
+      );
 
       // Optionally sync to Google Calendar if user opted in and is connected
       const token = getGoogleCalendarAccessToken();
       if (bookForm.syncToGoogle && token) {
         try {
-          await createGoogleCalendarEvent(token, {
+          const createdGoogleEvent = await createGoogleCalendarEvent(token, {
             title: bookForm.title,
             description: `LocalGrowth OS Appointment (${bookForm.appointmentType})\n\n${bookForm.notes || ''}`.trim(),
             startsAt: startsAtIso,
             endsAt: endsAtIso,
+            meetingUri: resolvedMeetingUrl || undefined,
+            addGoogleMeet: !resolvedMeetingUrl && bookForm.addGoogleMeet,
           });
+          const gMeetUrl =
+            sanitizeMeetingUrl(createdGoogleEvent.hangoutLink) ||
+            sanitizeMeetingUrl(
+              createdGoogleEvent.conferenceData?.entryPoints?.find((ep) => ep.entryPointType === 'video')
+                ?.uri,
+            );
+          if (!resolvedMeetingUrl && gMeetUrl && createdRes.appointment?.id) {
+            await apiRequest(`/api/calendar/appointments/${createdRes.appointment.id}`, {
+              method: 'PATCH',
+              body: JSON.stringify({ meetingUrl: gMeetUrl }),
+            }).catch(() => {});
+          }
           onNotify(`Booked and synced "${bookForm.title}" to Google Calendar!`, 'success');
           loadGoogleEvents();
         } catch (gErr) {
           console.warn('Google Calendar event sync failed:', gErr);
-          onNotify(`Booked "${bookForm.title}" (Google Calendar sync skipped: ${gErr instanceof Error ? gErr.message : 'Error'})`);
+          onNotify(
+            `Booked "${bookForm.title}" (Google Calendar sync skipped: ${gErr instanceof Error ? gErr.message : 'Error'})`,
+          );
         }
       } else {
-        onNotify(`Booked "${bookForm.title}".`);
+        onNotify(
+          resolvedMeetingUrl
+            ? `Booked "${bookForm.title}" with Google Meet link!`
+            : `Booked "${bookForm.title}".`,
+        );
       }
 
       setBookOpen(false);
@@ -404,6 +479,7 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
           durationMinutes: Number(editForm.durationMinutes),
           status: editForm.status,
           notes: editForm.notes,
+          meetingUrl: editForm.meetingUrl,
         }),
       });
       onNotify(`Updated "${editForm.title}".`);
@@ -517,6 +593,14 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
                 <span>Availability Rules</span>
               </button>
             )}
+            <button
+              type="button"
+              onClick={() => setMeetShowcaseOpen(true)}
+              className="inline-flex items-center gap-1.5 h-9 px-3.5 rounded-lg border border-emerald-200 bg-emerald-50 text-emerald-800 text-xs font-semibold hover:bg-emerald-100 transition-colors whitespace-nowrap"
+            >
+              <Video className="w-3.5 h-3.5" />
+              <span>Start Google Meet</span>
+            </button>
             <button
               type="button"
               onClick={() => openBookModal()}
@@ -702,6 +786,17 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
                         <span className="text-xs font-mono tabular-nums text-slate-600">
                           {formatTimeRange(appt.startsAt, appt.endsAt)}
                         </span>
+                        {sanitizeMeetingUrl(appt.meetingUrl) && (
+                          <a
+                            href={sanitizeMeetingUrl(appt.meetingUrl)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 rounded px-2 py-0.5 inline-flex items-center gap-1"
+                          >
+                            <Video className="w-3 h-3 text-emerald-700" />
+                            Join Meet
+                          </a>
+                        )}
                         {googleProfile && (
                           <button
                             type="button"
@@ -827,11 +922,16 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
                                 : 'bg-blue-50/60 border-blue-200 text-slate-900 hover:border-blue-400'
                           }`}
                         >
-                          <div className="font-mono tabular-nums text-[10px] text-slate-600">
-                            {new Date(appt.startsAt).toLocaleTimeString('en-US', {
-                              hour: 'numeric',
-                              minute: '2-digit',
-                            })}
+                          <div className="font-mono tabular-nums text-[10px] text-slate-600 flex items-center justify-between">
+                            <span>
+                              {new Date(appt.startsAt).toLocaleTimeString('en-US', {
+                                hour: 'numeric',
+                                minute: '2-digit',
+                              })}
+                            </span>
+                            {sanitizeMeetingUrl(appt.meetingUrl) && (
+                              <Video className="w-3 h-3 text-emerald-700" aria-label="Google Meet attached" />
+                            )}
                           </div>
                           <div className="font-semibold truncate mt-0.5">{appt.title}</div>
                           {appt.contactName && (
@@ -1135,6 +1235,19 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Video Meeting Link (Optional)
+                </label>
+                <input
+                  type="url"
+                  value={bookForm.meetingUrl}
+                  onChange={(e) => setBookForm((f) => ({ ...f, meetingUrl: e.target.value }))}
+                  placeholder="Auto-generated via Google Meet or paste https://meet.google.com/..."
+                  className="w-full h-9 px-3 rounded-lg border border-slate-300 text-xs font-mono"
+                />
+              </div>
+
               <div className="space-y-2 pt-1 border-t border-slate-100">
                 <label className="flex items-center gap-2 text-xs text-slate-700">
                   <input
@@ -1145,6 +1258,18 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
                     }
                   />
                   Automatically create a 24-hour post-call follow-up task
+                </label>
+
+                <label className="flex items-center gap-2 text-xs font-medium text-emerald-900 bg-emerald-50 p-2 rounded-lg border border-emerald-200">
+                  <input
+                    type="checkbox"
+                    checked={bookForm.addGoogleMeet}
+                    onChange={(e) =>
+                      setBookForm((f) => ({ ...f, addGoogleMeet: e.target.checked }))
+                    }
+                    className="rounded text-emerald-600 focus:ring-emerald-500"
+                  />
+                  <span>Generate & attach a Google Meet video call link</span>
                 </label>
 
                 {googleProfile && (
@@ -1268,6 +1393,32 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
                 />
               </div>
 
+              <div>
+                <label className="block text-xs font-medium text-slate-700 mb-1">
+                  Google Meet / Video Link
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={editForm.meetingUrl}
+                    onChange={(e) => setEditForm((f) => ({ ...f, meetingUrl: e.target.value }))}
+                    placeholder="https://meet.google.com/..."
+                    className="flex-1 h-9 px-3 rounded-lg border border-slate-300 text-xs font-mono"
+                  />
+                  {sanitizeMeetingUrl(editForm.meetingUrl) && (
+                    <a
+                      href={sanitizeMeetingUrl(editForm.meetingUrl)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="h-9 px-3 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold inline-flex items-center gap-1.5 shrink-0"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      Join Meet
+                    </a>
+                  )}
+                </div>
+              </div>
+
               {googleProfile && (
                 <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-lg flex items-center justify-between">
                   <span className="text-xs text-indigo-900 font-medium">
@@ -1385,6 +1536,29 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
               </button>
 
               <div className="flex items-center gap-2">
+                {(() => {
+                  const geMeetUrl =
+                    sanitizeMeetingUrl(selectedGoogleEvent.hangoutLink) ||
+                    sanitizeMeetingUrl(
+                      selectedGoogleEvent.conferenceData?.entryPoints?.find(
+                        (ep) => ep.entryPointType === 'video',
+                      )?.uri,
+                    ) ||
+                    extractMeetUrlFromText(selectedGoogleEvent.location) ||
+                    extractMeetUrlFromText(selectedGoogleEvent.description);
+                  if (!geMeetUrl) return null;
+                  return (
+                    <a
+                      href={geMeetUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-xs font-semibold text-white"
+                    >
+                      <Video className="w-3.5 h-3.5" />
+                      Join Meet
+                    </a>
+                  );
+                })()}
                 {selectedGoogleEvent.htmlLink && (
                   <a
                     href={selectedGoogleEvent.htmlLink}
@@ -1593,6 +1767,17 @@ export function CalendarView({ activeOrg, activeRole, onNotify }: CalendarViewPr
           </div>
         </div>
       )}
+
+      <MeetShowcaseModal
+        open={meetShowcaseOpen}
+        orgSlug={activeOrg.slug}
+        agencyName={activeOrg.name}
+        websites={studioWebsites}
+        defaultMode="scheduled"
+        onClose={() => setMeetShowcaseOpen(false)}
+        onNotify={onNotify}
+        onBooked={loadCalendar}
+      />
     </div>
   );
 }

@@ -222,6 +222,7 @@ export const appointments = pgTable('appointments', {
   endsAt: timestamp('ends_at').notNull(),
   status: text('status').notNull().default('SCHEDULED'),
   notes: text('notes').notNull().default(''),
+  meetingUrl: text('meeting_url').notNull().default(''),
   reminderMinutes: integer('reminder_minutes').notNull().default(30),
   followUpReminderAt: timestamp('follow_up_reminder_at'),
   isSample: boolean('is_sample').notNull().default(false),
@@ -670,7 +671,15 @@ export const landingPages = pgTable(
     sections: jsonb('sections')
       .$type<
         Array<{
-          type: 'services' | 'proof' | 'faq' | 'cta';
+          type:
+            | 'services'
+            | 'proof'
+            | 'faq'
+            | 'cta'
+            | 'features'
+            | 'steps'
+            | 'reviews'
+            | 'trust_bar';
           heading: string;
           body: string;
           items?: string[];
@@ -869,6 +878,159 @@ export const paymentTransactions = pgTable('payment_transactions', {
   status: text('status').notNull().default('PENDING'),
   customerEmail: text('customer_email').notNull().default(''),
   metadata: jsonb('metadata').$type<Record<string, unknown>>().notNull().default({}),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
+export const websites = pgTable(
+  'websites',
+  {
+    id: serial('id').primaryKey(),
+    organizationId: integer('organization_id')
+      .references(() => organizations.id, { onDelete: 'cascade' })
+      .notNull(),
+    businessId: integer('business_id').references(() => businesses.id, {
+      onDelete: 'set null',
+    }),
+    name: text('name').notNull(),
+    slug: text('slug').notNull(),
+    industry: text('industry').notNull().default('Roofing'),
+    designConcept: text('design_concept').notNull().default('modern_minimal'),
+    status: text('status').notNull().default('DRAFT'),
+    customDomain: text('custom_domain').notNull().default(''),
+    sslStatus: text('ssl_status').notNull().default('NONE'),
+    designTokens: jsonb('design_tokens')
+      .$type<import('../types/website-studio.ts').DesignTokens>()
+      .notNull(),
+    navigation: jsonb('navigation')
+      .$type<import('../types/website-studio.ts').WebsiteNavItem[]>()
+      .notNull()
+      .default([]),
+    footerConfig: jsonb('footer_config')
+      .$type<import('../types/website-studio.ts').WebsiteFooterConfig>()
+      .notNull(),
+    seoDefaults: jsonb('seo_defaults')
+      .$type<import('../types/website-studio.ts').WebsiteSeoDefaults>()
+      .notNull(),
+    publishedAt: timestamp('published_at'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('websites_org_slug_idx').on(table.organizationId, table.slug)],
+);
+
+export const websitePages = pgTable(
+  'website_pages',
+  {
+    id: serial('id').primaryKey(),
+    websiteId: integer('website_id')
+      .references(() => websites.id, { onDelete: 'cascade' })
+      .notNull(),
+    organizationId: integer('organization_id')
+      .references(() => organizations.id, { onDelete: 'cascade' })
+      .notNull(),
+    formId: integer('form_id').references(() => forms.id, {
+      onDelete: 'set null',
+    }),
+    pageType: text('page_type').notNull().default('HOME'),
+    title: text('title').notNull(),
+    slug: text('slug').notNull(),
+    isHomePage: boolean('is_home_page').notNull().default(false),
+    sortOrder: integer('sort_order').notNull().default(0),
+    seo: jsonb('seo')
+      .$type<import('../types/website-studio.ts').PageSeoConfig>()
+      .notNull(),
+    sections: jsonb('sections')
+      .$type<import('../types/website-studio.ts').StudioSection[]>()
+      .notNull()
+      .default([]),
+    status: text('status').notNull().default('DRAFT'),
+    viewsCount: integer('views_count').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('website_pages_site_slug_idx').on(table.websiteId, table.slug)],
+);
+
+export const websiteMedia = pgTable('website_media', {
+  id: serial('id').primaryKey(),
+  organizationId: integer('organization_id')
+    .references(() => organizations.id, { onDelete: 'cascade' })
+    .notNull(),
+  websiteId: integer('website_id').references(() => websites.id, {
+    onDelete: 'set null',
+  }),
+  title: text('title').notNull(),
+  altText: text('alt_text').notNull().default(''),
+  category: text('category').notNull().default('General'),
+  mimeType: text('mime_type').notNull().default('image/jpeg'),
+  width: integer('width').notNull().default(1200),
+  height: integer('height').notNull().default(800),
+  aspectRatio: text('aspect_ratio').notNull().default('16:9'),
+  url: text('url').notNull(),
+  sourceType: text('source_type').notNull().default('CLIENT_UPLOAD'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+});
+
+export const googleAdsAccounts = pgTable(
+  'google_ads_accounts',
+  {
+    id: serial('id').primaryKey(),
+    organizationId: integer('organization_id')
+      .references(() => organizations.id, { onDelete: 'cascade' })
+      .notNull(),
+    businessId: integer('business_id').references(() => businesses.id, {
+      onDelete: 'set null',
+    }),
+    customerId: text('customer_id').notNull(),
+    loginCustomerId: text('login_customer_id').notNull().default(''),
+    accountName: text('account_name').notNull(),
+    currencyCode: text('currency_code').notNull().default('USD'),
+    timeZone: text('time_zone').notNull().default('America/New_York'),
+    monthlyBudgetCents: integer('monthly_budget_cents').notNull().default(0),
+    status: text('status').notNull().default('LINKED'),
+    lastSyncedAt: timestamp('last_synced_at'),
+    syncError: text('sync_error').notNull().default(''),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('google_ads_accounts_org_customer_idx').on(
+      table.organizationId,
+      table.customerId,
+    ),
+  ],
+);
+
+export const googleAdsCampaigns = pgTable('google_ads_campaigns', {
+  id: serial('id').primaryKey(),
+  organizationId: integer('organization_id')
+    .references(() => organizations.id, { onDelete: 'cascade' })
+    .notNull(),
+  googleAdsAccountId: integer('google_ads_account_id')
+    .references(() => googleAdsAccounts.id, { onDelete: 'cascade' })
+    .notNull(),
+  businessId: integer('business_id').references(() => businesses.id, {
+    onDelete: 'set null',
+  }),
+  externalCampaignId: text('external_campaign_id').notNull().default(''),
+  name: text('name').notNull(),
+  campaignType: text('campaign_type').notNull().default('LOCAL_SEARCH'),
+  status: text('status').notNull().default('DRAFT'),
+  dailyBudgetCents: integer('daily_budget_cents').notNull().default(5000),
+  targetLocation: text('target_location').notNull().default(''),
+  targetRadiusMiles: integer('target_radius_miles').notNull().default(25),
+  keywords: jsonb('keywords').$type<string[]>().notNull().default([]),
+  landingUrl: text('landing_url').notNull().default(''),
+  utmCampaign: text('utm_campaign').notNull().default(''),
+  impressions: integer('impressions').notNull().default(0),
+  clicks: integer('clicks').notNull().default(0),
+  costCents: integer('cost_cents').notNull().default(0),
+  conversions: integer('conversions').notNull().default(0),
+  conversionValueCents: integer('conversion_value_cents').notNull().default(0),
+  phoneCalls: integer('phone_calls').notNull().default(0),
+  directionClicks: integer('direction_clicks').notNull().default(0),
+  lastSyncedAt: timestamp('last_synced_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });

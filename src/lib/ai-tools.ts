@@ -19,10 +19,22 @@ import {
   pipelineStages,
   reviews,
   tasks,
+  websitePages,
+  websites,
   workflows,
   workflowSteps,
 } from '../db/schema.ts';
+import {
+  generateFullWebsiteFromConcept,
+  inferIndustryFromPrompt,
+} from './ai-website-studio.ts';
 import { executeWorkflowsForEvent, validateWebhookTargetUrl } from './automation.ts';
+import {
+  DESIGN_CONCEPT_PRESETS,
+  INDUSTRY_INTELLIGENCE,
+  resolveTokensForConcept,
+  SUPPORTED_WEBSITE_INDUSTRIES,
+} from './design-engine.ts';
 import {
   appendCanSpamFooter,
   dispatchEmailViaProvider,
@@ -30,6 +42,7 @@ import {
   getConfiguredEmailProviderStatus,
 } from './email-provider.ts';
 import { generateReviewReplyDraft } from './gbp-audit.ts';
+import { generateLandingPageForNiche, type LocalIndustry } from './landing-page-generator.ts';
 import type { OllamaToolSchema } from './ollama.ts';
 import {
   canAccessModule,
@@ -37,6 +50,7 @@ import {
   type ModulePermissionLevel,
 } from './permissions.ts';
 import { logActivity } from './tenant.ts';
+import type { DesignConceptId, WebsiteIndustry } from '../types/website-studio.ts';
 
 export type ToolCategory =
   | 'websites'
@@ -427,41 +441,19 @@ const createLandingPageDraftTool: AiToolDefinition<z.infer<typeof createLandingP
       return { ok: false, summary: 'Workspace not found.', data: {}, error: 'Invalid workspace.' };
     }
 
-    const industry = args.industry || 'Roofing';
-    const baseSlug = slugifyText(args.slug || args.title) || `landing-page-${Date.now()}`;
-    const headline =
-      args.headline || `Trusted ${industry} Experts — Fast Estimates & Guaranteed Craftsmanship`;
-    const subheadline =
-      args.subheadline ||
-      `Licensed, insured local ${industry.toLowerCase()} specialists with transparent pricing and 5-star neighborhood service.`;
-    const ctaLabel = args.ctaLabel || 'Request Free Estimate';
+    const industry = (args.industry as LocalIndustry) || 'Roofing';
+    const generatedDefault = generateLandingPageForNiche({
+      industry,
+      businessName: args.title,
+    });
+    const baseSlug = slugifyText(args.slug || args.title) || generatedDefault.slug;
+
+    const headline = args.headline || generatedDefault.headline;
+    const subheadline = args.subheadline || generatedDefault.subheadline;
+    const ctaLabel = args.ctaLabel || generatedDefault.ctaLabel;
 
     const sections =
-      args.sections && args.sections.length > 0
-        ? args.sections
-        : [
-            {
-              type: 'services' as const,
-              heading: `Complete ${industry} Solutions`,
-              body: `Certified local ${industry.toLowerCase()} technicians ready for inspections, repairs, and full replacements.`,
-              items: [
-                'Same-day inspection & photo documentation',
-                'Upfront written estimate before work begins',
-                'Licensed, bonded, and locally insured crew',
-              ],
-            },
-            {
-              type: 'proof' as const,
-              heading: 'Trusted by Local Homeowners',
-              body: 'Backed by verified 5-star reviews and a multi-year workmanship warranty.',
-              items: ['4.9★ average rating', '10-year workmanship guarantee'],
-            },
-            {
-              type: 'cta' as const,
-              heading: 'Ready to Schedule Your Inspection?',
-              body: 'Fill out the quick quote form to lock in your preferred appointment window.',
-            },
-          ];
+      args.sections && args.sections.length > 0 ? args.sections : generatedDefault.sections;
 
     let formId: number | null = null;
     if (args.createForm !== false) {
@@ -718,6 +710,331 @@ const publishLandingPageTool: AiToolDefinition<z.infer<typeof publishLandingPage
       summary: `Published "${updated.title}"! Public URL: ${publicUrl}`,
       data: { pageId: updated.id, title: updated.title, slug: updated.slug, publicUrl, status: 'PUBLISHED' },
       navigationTarget: { section: 'websites', label: 'Open Web Builder', url: publicUrl },
+    };
+  },
+};
+
+const STUDIO_INDUSTRIES_ENUM = z.enum(
+  SUPPORTED_WEBSITE_INDUSTRIES as [WebsiteIndustry, ...WebsiteIndustry[]],
+);
+
+const createWebsiteSchema = z.object({
+  businessName: z.string().trim().min(2).max(160),
+  city: z.string().trim().max(120).default('Austin, TX'),
+  industry: STUDIO_INDUSTRIES_ENUM.optional(),
+  designConcept: z
+    .enum(['luxury_editorial', 'modern_minimal', 'bold_conversion'])
+    .optional(),
+  phone: z.string().trim().max(40).optional(),
+  prompt: z.string().trim().max(800).optional(),
+});
+
+const createWebsiteTool: AiToolDefinition<z.infer<typeof createWebsiteSchema>> = {
+  name: 'create_website',
+  description:
+    'Generate a complete multi-page local business website (Home, Services, Projects, About, Contact) as a DRAFT using the Website Studio Design Engine and CRM lead forms.',
+  category: 'websites',
+  requiredModule: 'websites',
+  requiredLevel: 'write',
+  requiresApproval: false,
+  inputSchema: createWebsiteSchema,
+  ollamaSchema: {
+    type: 'function',
+    function: {
+      name: 'create_website',
+      description: 'Generate a multi-page local business website saved safely as DRAFT.',
+      parameters: {
+        type: 'object',
+        properties: {
+          businessName: { type: 'string' },
+          city: { type: 'string' },
+          industry: { type: 'string' },
+          designConcept: {
+            type: 'string',
+            enum: ['luxury_editorial', 'modern_minimal', 'bold_conversion'],
+          },
+          phone: { type: 'string' },
+          prompt: { type: 'string' },
+        },
+        required: ['businessName'],
+      },
+    },
+  },
+  describeApproval: (args) => `Create multi-page website for "${args.businessName}"`,
+  execute: async (ctx, args) => {
+    const [org] = await db
+      .select({ id: organizations.id, slug: organizations.slug })
+      .from(organizations)
+      .where(eq(organizations.id, ctx.orgId))
+      .limit(1);
+
+    if (!org) {
+      return { ok: false, summary: 'Workspace not found.', data: {}, error: 'Invalid workspace.' };
+    }
+
+    const industry =
+      args.industry ||
+      inferIndustryFromPrompt(args.prompt || args.businessName, 'Roofing');
+    const concept: DesignConceptId =
+      args.designConcept || INDUSTRY_INTELLIGENCE[industry].recommendedConcept;
+
+    const created = await generateFullWebsiteFromConcept({
+      orgId: ctx.orgId,
+      businessName: args.businessName,
+      city: args.city || 'Austin, TX',
+      industry,
+      designConcept: concept,
+      phone: args.phone,
+      prompt: args.prompt,
+      status: 'DRAFT',
+      enhanceWithGemini: false,
+    });
+
+    await logActivity({
+      organizationId: ctx.orgId,
+      userId: ctx.userId,
+      action: 'ai.website_drafted',
+      entityType: 'website',
+      entityId: String(created.website.id),
+      summary: `AI Employee created multi-page website "${created.website.name}" (${created.pages.length} pages)`,
+    });
+
+    return {
+      ok: true,
+      summary: `Created DRAFT multi-page website "${created.website.name}" (${created.pages.length} pages: Home, Services, Projects, About, Contact) using the ${DESIGN_CONCEPT_PRESETS[concept].label} direction.`,
+      data: {
+        websiteId: created.website.id,
+        name: created.website.name,
+        slug: created.website.slug,
+        industry,
+        designConcept: concept,
+        pageCount: created.pages.length,
+        previewUrl: `/site/${org.slug}/${created.website.slug}`,
+      },
+      navigationTarget: { section: 'websites', label: 'Open Website Studio' },
+    };
+  },
+};
+
+const editWebsitePageSchema = z.object({
+  websiteId: z.number().int().positive().optional(),
+  pageSlug: z.string().trim().max(80).default('home'),
+  headline: z.string().trim().min(2).max(200).optional(),
+  subheadline: z.string().trim().max(500).optional(),
+  ctaLabel: z.string().trim().max(80).optional(),
+  designConcept: z
+    .enum(['luxury_editorial', 'modern_minimal', 'bold_conversion'])
+    .optional(),
+  useDarkContrastHero: z.boolean().optional(),
+  addGallerySection: z.boolean().optional(),
+  addBookingSection: z.boolean().optional(),
+});
+
+const editWebsitePageTool: AiToolDefinition<z.infer<typeof editWebsitePageSchema>> = {
+  name: 'edit_website_page',
+  description:
+    'Modify an existing multi-page studio website: update headline/CTA, switch design concept or darker contrast styling, or add a gallery or appointment booking section.',
+  category: 'websites',
+  requiredModule: 'websites',
+  requiredLevel: 'write',
+  requiresApproval: false,
+  inputSchema: editWebsitePageSchema,
+  ollamaSchema: {
+    type: 'function',
+    function: {
+      name: 'edit_website_page',
+      description: 'Edit a multi-page website page headline, style, or sections.',
+      parameters: {
+        type: 'object',
+        properties: {
+          websiteId: { type: 'number' },
+          pageSlug: { type: 'string' },
+          headline: { type: 'string' },
+          subheadline: { type: 'string' },
+          ctaLabel: { type: 'string' },
+          designConcept: {
+            type: 'string',
+            enum: ['luxury_editorial', 'modern_minimal', 'bold_conversion'],
+          },
+          useDarkContrastHero: { type: 'boolean' },
+          addGallerySection: { type: 'boolean' },
+          addBookingSection: { type: 'boolean' },
+        },
+      },
+    },
+  },
+  describeApproval: (args) => `Edit website ${args.websiteId ? `#${args.websiteId}` : '(latest)'}`,
+  execute: async (ctx, args) => {
+    const [site] = args.websiteId
+      ? await db
+          .select()
+          .from(websites)
+          .where(and(eq(websites.id, args.websiteId), eq(websites.organizationId, ctx.orgId)))
+          .limit(1)
+      : await db
+          .select()
+          .from(websites)
+          .where(eq(websites.organizationId, ctx.orgId))
+          .orderBy(desc(websites.updatedAt))
+          .limit(1);
+
+    if (!site) {
+      return { ok: false, summary: 'No studio website found to edit.', data: {}, error: 'Website not found.' };
+    }
+
+    const pages = await db
+      .select()
+      .from(websitePages)
+      .where(and(eq(websitePages.websiteId, site.id), eq(websitePages.organizationId, ctx.orgId)));
+
+    const page =
+      pages.find((p) => p.slug === args.pageSlug) ||
+      pages.find((p) => p.isHomePage) ||
+      pages[0];
+
+    if (!page) {
+      return { ok: false, summary: 'Target page not found.', data: {}, error: 'Page not found.' };
+    }
+
+    if (args.designConcept) {
+      const industry =
+        (SUPPORTED_WEBSITE_INDUSTRIES.find(
+          (i) => i.toLowerCase() === site.industry.toLowerCase(),
+        ) as WebsiteIndustry) || 'Roofing';
+      const nextTokens = resolveTokensForConcept(args.designConcept, industry);
+      await db
+        .update(websites)
+        .set({ designConcept: args.designConcept, designTokens: nextTokens, updatedAt: new Date() })
+        .where(eq(websites.id, site.id));
+    }
+
+    const nextSections = [...page.sections];
+    if (nextSections[0]) {
+      nextSections[0] = {
+        ...nextSections[0],
+        ...(args.headline ? { heading: args.headline } : {}),
+        ...(args.subheadline ? { subheading: args.subheadline } : {}),
+        ...(args.ctaLabel ? { ctaLabel: args.ctaLabel } : {}),
+        ...(args.useDarkContrastHero ? { tone: 'contrast' } : {}),
+      };
+    }
+
+    if (args.addGallerySection && !nextSections.some((s) => s.type === 'gallery')) {
+      nextSections.splice(Math.min(2, nextSections.length), 0, {
+        id: `sec-gallery-${Date.now().toString(36)}`,
+        type: 'gallery',
+        layout: 'magazine_columns',
+        eyebrow: 'Project Gallery',
+        heading: 'Featured Craftsmanship & Visual Reference',
+        subheading: 'Replace illustrative templates with client-owned jobsite photography inside Studio.',
+        spacing: 'balanced',
+        tone: 'surface',
+      });
+    }
+
+    if (args.addBookingSection && !nextSections.some((s) => s.showBookingWidget)) {
+      nextSections.push({
+        id: `sec-book-${Date.now().toString(36)}`,
+        type: 'appointment',
+        layout: 'editorial_split',
+        eyebrow: 'Online Scheduling',
+        heading: `Book an Appointment with ${site.name}`,
+        subheading: 'Select an open consultation window below.',
+        showFormWidget: true,
+        showBookingWidget: true,
+        spacing: 'balanced',
+        tone: 'contrast',
+      });
+    }
+
+    await db
+      .update(websitePages)
+      .set({ sections: nextSections, updatedAt: new Date() })
+      .where(eq(websitePages.id, page.id));
+
+    return {
+      ok: true,
+      summary: `Updated "${site.name}" (${page.title} page) cleanly.`,
+      data: { websiteId: site.id, pageId: page.id, pageSlug: page.slug },
+      navigationTarget: { section: 'websites', label: 'Review in Website Studio' },
+    };
+  },
+};
+
+const publishWebsiteSchema = z.object({
+  websiteId: z.number().int().positive().optional(),
+});
+
+const publishWebsiteTool: AiToolDefinition<z.infer<typeof publishWebsiteSchema>> = {
+  name: 'publish_website',
+  description: 'Publish a draft multi-page website live after explicit user approval.',
+  category: 'websites',
+  requiredModule: 'websites',
+  requiredLevel: 'write',
+  requiresApproval: true,
+  inputSchema: publishWebsiteSchema,
+  ollamaSchema: {
+    type: 'function',
+    function: {
+      name: 'publish_website',
+      description: 'Publish a multi-page website live after user confirmation.',
+      parameters: {
+        type: 'object',
+        properties: { websiteId: { type: 'number' } },
+      },
+    },
+  },
+  describeApproval: (args) =>
+    `Publish multi-page website ${args.websiteId ? `#${args.websiteId}` : '(latest draft)'} live`,
+  execute: async (ctx, args) => {
+    const [org] = await db
+      .select({ slug: organizations.slug })
+      .from(organizations)
+      .where(eq(organizations.id, ctx.orgId))
+      .limit(1);
+
+    const [site] = args.websiteId
+      ? await db
+          .select()
+          .from(websites)
+          .where(and(eq(websites.id, args.websiteId), eq(websites.organizationId, ctx.orgId)))
+          .limit(1)
+      : await db
+          .select()
+          .from(websites)
+          .where(and(eq(websites.organizationId, ctx.orgId), eq(websites.status, 'DRAFT')))
+          .orderBy(desc(websites.updatedAt))
+          .limit(1);
+
+    if (!site) {
+      return { ok: false, summary: 'Draft website not found to publish.', data: {}, error: 'Website not found.' };
+    }
+
+    await db
+      .update(websites)
+      .set({ status: 'PUBLISHED', publishedAt: new Date(), updatedAt: new Date() })
+      .where(eq(websites.id, site.id));
+
+    await db
+      .update(websitePages)
+      .set({ status: 'PUBLISHED', updatedAt: new Date() })
+      .where(and(eq(websitePages.websiteId, site.id), eq(websitePages.organizationId, ctx.orgId)));
+
+    const publicUrl = `/site/${org?.slug || 'agency'}/${site.slug}`;
+    await logActivity({
+      organizationId: ctx.orgId,
+      userId: ctx.userId,
+      action: 'ai.website_published',
+      entityType: 'website',
+      entityId: String(site.id),
+      summary: `AI Employee published website "${site.name}" (${publicUrl})`,
+    });
+
+    return {
+      ok: true,
+      summary: `Published website "${site.name}"! Live at ${publicUrl}`,
+      data: { websiteId: site.id, name: site.name, slug: site.slug, publicUrl, status: 'PUBLISHED' },
+      navigationTarget: { section: 'websites', label: 'Open Website Studio', url: publicUrl },
     };
   },
 };
@@ -2935,6 +3252,9 @@ export const AI_TOOLS_REGISTRY: Array<AiToolDefinition<any>> = [
   createLandingPageDraftTool,
   editLandingPageTool,
   publishLandingPageTool,
+  createWebsiteTool,
+  editWebsitePageTool,
+  publishWebsiteTool,
   checkCalendarAvailabilityTool,
   bookAppointmentTool,
   rescheduleAppointmentTool,

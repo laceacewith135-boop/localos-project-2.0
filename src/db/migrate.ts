@@ -32,6 +32,9 @@ export async function ensureMultiAccountSchema(): Promise<{ applied: boolean; re
         ADD COLUMN IF NOT EXISTS is_employee_assignment boolean NOT NULL DEFAULT false,
         ADD COLUMN IF NOT EXISTS last_accessed_at timestamp;
 
+      ALTER TABLE appointments
+        ADD COLUMN IF NOT EXISTS meeting_url text NOT NULL DEFAULT '';
+
       CREATE INDEX IF NOT EXISTS organizations_parent_agency_idx
         ON organizations (parent_agency_id);
       CREATE INDEX IF NOT EXISTS organizations_account_type_status_idx
@@ -85,9 +88,117 @@ export async function ensureMultiAccountSchema(): Promise<{ applied: boolean; re
       );
       CREATE INDEX IF NOT EXISTS ai_tool_executions_conv_idx
         ON ai_tool_executions (conversation_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS websites (
+        id serial PRIMARY KEY,
+        organization_id integer NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        business_id integer REFERENCES businesses(id) ON DELETE SET NULL,
+        name text NOT NULL,
+        slug text NOT NULL,
+        industry text NOT NULL DEFAULT 'Roofing',
+        design_concept text NOT NULL DEFAULT 'modern_minimal',
+        status text NOT NULL DEFAULT 'DRAFT',
+        custom_domain text NOT NULL DEFAULT '',
+        ssl_status text NOT NULL DEFAULT 'NONE',
+        design_tokens jsonb NOT NULL DEFAULT '{}'::jsonb,
+        navigation jsonb NOT NULL DEFAULT '[]'::jsonb,
+        footer_config jsonb NOT NULL DEFAULT '{}'::jsonb,
+        seo_defaults jsonb NOT NULL DEFAULT '{}'::jsonb,
+        published_at timestamp,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS websites_org_slug_idx
+        ON websites (organization_id, slug);
+
+      CREATE TABLE IF NOT EXISTS website_pages (
+        id serial PRIMARY KEY,
+        website_id integer NOT NULL REFERENCES websites(id) ON DELETE CASCADE,
+        organization_id integer NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        form_id integer REFERENCES forms(id) ON DELETE SET NULL,
+        page_type text NOT NULL DEFAULT 'HOME',
+        title text NOT NULL,
+        slug text NOT NULL,
+        is_home_page boolean NOT NULL DEFAULT false,
+        sort_order integer NOT NULL DEFAULT 0,
+        seo jsonb NOT NULL DEFAULT '{}'::jsonb,
+        sections jsonb NOT NULL DEFAULT '[]'::jsonb,
+        status text NOT NULL DEFAULT 'DRAFT',
+        views_count integer NOT NULL DEFAULT 0,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS website_pages_site_slug_idx
+        ON website_pages (website_id, slug);
+
+      CREATE TABLE IF NOT EXISTS website_media (
+        id serial PRIMARY KEY,
+        organization_id integer NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        website_id integer REFERENCES websites(id) ON DELETE SET NULL,
+        title text NOT NULL,
+        alt_text text NOT NULL DEFAULT '',
+        category text NOT NULL DEFAULT 'General',
+        mime_type text NOT NULL DEFAULT 'image/jpeg',
+        width integer NOT NULL DEFAULT 1200,
+        height integer NOT NULL DEFAULT 800,
+        aspect_ratio text NOT NULL DEFAULT '16:9',
+        url text NOT NULL,
+        source_type text NOT NULL DEFAULT 'CLIENT_UPLOAD',
+        created_at timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS website_media_org_idx
+        ON website_media (organization_id, created_at DESC);
+
+      CREATE TABLE IF NOT EXISTS google_ads_accounts (
+        id serial PRIMARY KEY,
+        organization_id integer NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        business_id integer REFERENCES businesses(id) ON DELETE SET NULL,
+        customer_id text NOT NULL,
+        login_customer_id text NOT NULL DEFAULT '',
+        account_name text NOT NULL,
+        currency_code text NOT NULL DEFAULT 'USD',
+        time_zone text NOT NULL DEFAULT 'America/New_York',
+        monthly_budget_cents integer NOT NULL DEFAULT 0,
+        status text NOT NULL DEFAULT 'LINKED',
+        last_synced_at timestamp,
+        sync_error text NOT NULL DEFAULT '',
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS google_ads_accounts_org_customer_idx
+        ON google_ads_accounts (organization_id, customer_id);
+
+      CREATE TABLE IF NOT EXISTS google_ads_campaigns (
+        id serial PRIMARY KEY,
+        organization_id integer NOT NULL REFERENCES organizations(id) ON DELETE CASCADE,
+        google_ads_account_id integer NOT NULL REFERENCES google_ads_accounts(id) ON DELETE CASCADE,
+        business_id integer REFERENCES businesses(id) ON DELETE SET NULL,
+        external_campaign_id text NOT NULL DEFAULT '',
+        name text NOT NULL,
+        campaign_type text NOT NULL DEFAULT 'LOCAL_SEARCH',
+        status text NOT NULL DEFAULT 'DRAFT',
+        daily_budget_cents integer NOT NULL DEFAULT 5000,
+        target_location text NOT NULL DEFAULT '',
+        target_radius_miles integer NOT NULL DEFAULT 25,
+        keywords jsonb NOT NULL DEFAULT '[]'::jsonb,
+        landing_url text NOT NULL DEFAULT '',
+        utm_campaign text NOT NULL DEFAULT '',
+        impressions integer NOT NULL DEFAULT 0,
+        clicks integer NOT NULL DEFAULT 0,
+        cost_cents integer NOT NULL DEFAULT 0,
+        conversions integer NOT NULL DEFAULT 0,
+        conversion_value_cents integer NOT NULL DEFAULT 0,
+        phone_calls integer NOT NULL DEFAULT 0,
+        direction_clicks integer NOT NULL DEFAULT 0,
+        last_synced_at timestamp,
+        created_at timestamp NOT NULL DEFAULT now(),
+        updated_at timestamp NOT NULL DEFAULT now()
+      );
+      CREATE INDEX IF NOT EXISTS google_ads_campaigns_org_biz_idx
+        ON google_ads_campaigns (organization_id, business_id, created_at DESC);
     `);
 
-    // Backfill legacy organizations cleanly as active AGENCY workspaces
+    // Backfill legacy organizations cleanly as active AGENCY workspaces & ensure google_ads integration exists
     await pool.query(`
       UPDATE organizations
       SET account_type = 'AGENCY'
@@ -96,6 +207,14 @@ export async function ensureMultiAccountSchema(): Promise<{ applied: boolean; re
       UPDATE organizations
       SET status = 'ACTIVE'
       WHERE status IS NULL OR status = '';
+
+      INSERT INTO integrations (organization_id, provider_key, display_name, category, status, config)
+      SELECT o.id, 'google_ads', 'Google Ads API', 'Google Integrations', 'NEEDS_AUTH', '{}'::jsonb
+      FROM organizations o
+      WHERE NOT EXISTS (
+        SELECT 1 FROM integrations i
+        WHERE i.organization_id = o.id AND i.provider_key = 'google_ads'
+      );
     `);
 
     return { applied: true };

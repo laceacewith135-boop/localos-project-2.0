@@ -10,12 +10,17 @@ import {
   forms,
   formSubmissions,
   gbpProfiles,
+  googleAdsAccounts,
+  googleAdsCampaigns,
   invoices,
   landingPages,
   reviews,
   tasks,
+  websitePages,
+  websites,
 } from '../db/schema.ts';
 import { serializeCsv } from '../lib/csv.ts';
+import { computePaidVsOrganicComparison } from '../lib/google-ads-analytics.ts';
 import {
   type AuthRequest,
   requireAuth,
@@ -55,6 +60,10 @@ async function buildOrganizationReport(orgId: number, range: string) {
     allPages,
     allForms,
     rangeSubmissions,
+    allAdsAccounts,
+    allAdsCampaigns,
+    allStudioSites,
+    allStudioPages,
   ] = await Promise.all([
     db.select().from(businesses).where(eq(businesses.organizationId, orgId)),
     db.select().from(contacts).where(eq(contacts.organizationId, orgId)),
@@ -77,6 +86,10 @@ async function buildOrganizationReport(orgId: number, range: string) {
           lte(formSubmissions.createdAt, end),
         ),
       ),
+    db.select().from(googleAdsAccounts).where(eq(googleAdsAccounts.organizationId, orgId)),
+    db.select().from(googleAdsCampaigns).where(eq(googleAdsCampaigns.organizationId, orgId)),
+    db.select().from(websites).where(eq(websites.organizationId, orgId)),
+    db.select().from(websitePages).where(eq(websitePages.organizationId, orgId)),
   ]);
 
   const inRange = (d: Date | null) => Boolean(d && d >= start && d <= end);
@@ -126,6 +139,31 @@ async function buildOrganizationReport(orgId: number, range: string) {
       ? Number((allReviews.reduce((s, r) => s + r.rating, 0) / allReviews.length).toFixed(2))
       : 0;
 
+  const siteBizMap = new Map(allStudioSites.map((s) => [s.id, s.businessId]));
+  const combinedOrganicPages = [
+    ...allStudioPages.map((p) => ({
+      businessId: siteBizMap.get(p.websiteId) ?? null,
+      viewsCount: p.viewsCount,
+      status: p.status,
+    })),
+    ...allPages.map((p) => ({
+      businessId: p.businessId ?? null,
+      viewsCount: p.viewsCount,
+      status: p.status,
+    })),
+  ];
+
+  const paidVsOrganic = computePaidVsOrganicComparison({
+    businesses: allBusinesses,
+    accounts: allAdsAccounts,
+    campaigns: allAdsCampaigns,
+    contacts: allContacts,
+    deals: allDeals,
+    gbpProfiles: allGbp,
+    reviews: allReviews,
+    pages: combinedOrganicPages,
+  });
+
   return {
     range: { key: range, label, start: start.toISOString(), end: end.toISOString() },
     summary: {
@@ -149,11 +187,16 @@ async function buildOrganizationReport(orgId: number, range: string) {
       gbpProfilesTracked: allGbp.length,
       totalReviews: allReviews.length,
       avgRating,
-      publishedPages: allPages.filter((p) => p.status === 'PUBLISHED').length,
-      totalPageViews: allPages.reduce((s, p) => s + p.viewsCount, 0),
+      publishedPages:
+        allPages.filter((p) => p.status === 'PUBLISHED').length +
+        allStudioPages.filter((p) => p.status === 'PUBLISHED').length,
+      totalPageViews:
+        allPages.reduce((s, p) => s + p.viewsCount, 0) +
+        allStudioPages.reduce((s, p) => s + p.viewsCount, 0),
       activeForms: allForms.filter((f) => f.isActive).length,
       formSubmissionsInRange: rangeSubmissions.length,
     },
+    paidVsOrganic,
     industryBreakdown: Array.from(industryCounts.entries())
       .map(([industry, counts]) => ({ industry, ...counts }))
       .sort((a, b) => b.contacts + b.businesses - (a.contacts + a.businesses)),
@@ -200,8 +243,18 @@ router.get(
       { metric: 'Average GBP Audit Score', value: String(s.avgGbpScore) },
       { metric: 'Total Reviews', value: String(s.totalReviews) },
       { metric: 'Average Rating', value: String(s.avgRating) },
-      { metric: 'Published Landing Pages', value: String(s.publishedPages) },
+      { metric: 'Published Pages', value: String(s.publishedPages) },
       { metric: 'Form Submissions in Period', value: String(s.formSubmissionsInRange) },
+      { metric: 'Google Ads Linked Accounts', value: String(report.paidVsOrganic.paid.linkedAccountsCount) },
+      { metric: 'Google Ads Total Spend (USD)', value: (report.paidVsOrganic.paid.spendCents / 100).toFixed(2) },
+      { metric: 'Google Ads Paid Clicks', value: String(report.paidVsOrganic.paid.clicks) },
+      { metric: 'Google Ads Paid Conversions', value: String(report.paidVsOrganic.paid.conversions) },
+      { metric: 'Google Ads Cost Per Lead (USD)', value: (report.paidVsOrganic.paid.cplCents / 100).toFixed(2) },
+      { metric: 'Google Ads ROAS', value: `${report.paidVsOrganic.paid.roas}x` },
+      { metric: 'Organic Leads', value: String(report.paidVsOrganic.organic.organicLeads) },
+      { metric: 'Organic Website Views', value: String(report.paidVsOrganic.organic.websiteViews) },
+      { metric: 'Paid Lead Share (%)', value: String(report.paidVsOrganic.blended.paidLeadSharePercent) },
+      { metric: 'Organic Lead Share (%)', value: String(report.paidVsOrganic.blended.organicLeadSharePercent) },
     ];
     const csv = serializeCsv(['metric', 'value'], rows);
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');

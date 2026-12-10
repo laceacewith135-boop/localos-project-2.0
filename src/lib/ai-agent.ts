@@ -811,6 +811,114 @@ export function planFallbackEmployeeSteps(prompt: string): FallbackPlanResult {
       };
     }
 
+    const wantsSingleFunnel = lower.includes('landing page') || lower.includes('funnel') || lower.includes('web page');
+
+    if (!wantsSingleFunnel && lower.includes('website')) {
+      if (lower.includes('publish') && !lower.includes('create') && !lower.includes('build')) {
+        return {
+          needsClarification: false,
+          calls: [
+            {
+              toolName: 'publish_website',
+              arguments: {},
+              title: 'Publish multi-page website live (requires approval)',
+            },
+          ],
+          introMessage: 'Ready to publish your multi-page website once you approve.',
+        };
+      }
+
+      if (
+        lower.includes('edit') ||
+        lower.includes('darker') ||
+        lower.includes('luxurious') ||
+        lower.includes('add gallery') ||
+        lower.includes('project gallery') ||
+        lower.includes('appointment section')
+      ) {
+        return {
+          needsClarification: false,
+          calls: [
+            {
+              toolName: 'edit_website_page',
+              arguments: {
+                ...(lower.includes('luxurious') ? { designConcept: 'luxury_editorial' } : {}),
+                ...(lower.includes('darker') ? { useDarkContrastHero: true } : {}),
+                ...(lower.includes('gallery') ? { addGallerySection: true } : {}),
+                ...(lower.includes('appointment') || lower.includes('booking')
+                  ? { addBookingSection: true }
+                  : {}),
+              },
+              title: 'Update website design & sections',
+            },
+          ],
+          introMessage: 'Updated your Website Studio site with the requested improvements.',
+        };
+      }
+
+      let industry:
+        | 'Roofing'
+        | 'Plumbing'
+        | 'HVAC'
+        | 'Electrical'
+        | 'Landscaping'
+        | 'Construction'
+        | 'Home Renovation'
+        | 'Dental'
+        | 'Medical Clinic'
+        | 'Law Firm'
+        | 'Real Estate'
+        | 'Cleaning'
+        | 'Auto Repair'
+        | 'Restaurant'
+        | 'Salon & Spa' = 'Roofing';
+      if (lower.includes('plumb')) industry = 'Plumbing';
+      else if (lower.includes('hvac') || lower.includes('heating') || lower.includes('ac')) industry = 'HVAC';
+      else if (lower.includes('electr')) industry = 'Electrical';
+      else if (lower.includes('landscap')) industry = 'Landscaping';
+      else if (lower.includes('renovat') || lower.includes('remodel')) industry = 'Home Renovation';
+      else if (lower.includes('construct')) industry = 'Construction';
+      else if (lower.includes('dent')) industry = 'Dental';
+      else if (lower.includes('medical') || lower.includes('clinic')) industry = 'Medical Clinic';
+      else if (lower.includes('law') || lower.includes('attorney')) industry = 'Law Firm';
+      else if (lower.includes('real estate') || lower.includes('realtor')) industry = 'Real Estate';
+      else if (lower.includes('clean')) industry = 'Cleaning';
+      else if (lower.includes('auto')) industry = 'Auto Repair';
+      else if (lower.includes('restaurant') || lower.includes('dining')) industry = 'Restaurant';
+      else if (lower.includes('salon') || lower.includes('spa')) industry = 'Salon & Spa';
+
+      const designConcept = lower.includes('luxur')
+        ? 'luxury_editorial'
+        : lower.includes('minimal')
+          ? 'modern_minimal'
+          : undefined;
+
+      const calls: FallbackPlanResult['calls'] = [
+        {
+          toolName: 'create_website',
+          arguments: {
+            businessName: `${industry} Local Partners`,
+            industry,
+            ...(designConcept ? { designConcept } : {}),
+            prompt,
+          },
+          title: 'Build multi-page website draft in Website Studio',
+        },
+      ];
+      if (lower.includes('publish')) {
+        calls.push({
+          toolName: 'publish_website',
+          arguments: {},
+          title: 'Publish multi-page website live (requires approval)',
+        });
+      }
+      return {
+        needsClarification: false,
+        calls,
+        introMessage: `Built a multi-page ${industry} website draft in Website Studio.`,
+      };
+    }
+
     if (lower.includes('publish') && !lower.includes('create') && !lower.includes('build')) {
       const idMatch = lower.match(/page\s*#?(\d+)/);
       return {
@@ -1324,7 +1432,7 @@ CRITICAL SECURITY & RELIABILITY RULES:
 2. NEVER invent calendar availability or claim emails/SMS/replies were delivered externally if a tool did not confirm delivery.
 3. NEVER perform or attempt actions outside your authorized tool list.
 4. For missing essential details (like booking without date/time or invoicing without dollar amount), ask concise clarifying questions first.
-5. Approval-required tools (publish_landing_page, book_appointment, cancel_appointment, send_message, launch_email_campaign, activate_workflow, publish_review_reply, create_invoice) will pause for explicit user confirmation.
+5. Approval-required tools (publish_landing_page, publish_website, book_appointment, cancel_appointment, send_message, launch_email_campaign, activate_workflow, publish_review_reply, create_invoice) will pause for explicit user confirmation.
 
 Authorized Tools in this workspace:
 ${toolCatalogLines}

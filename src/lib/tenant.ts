@@ -57,6 +57,12 @@ const DEFAULT_INTEGRATIONS = [
     status: 'NEEDS_AUTH',
   },
   {
+    providerKey: 'google_ads',
+    displayName: 'Google Ads API',
+    category: 'Google Integrations',
+    status: 'NEEDS_AUTH',
+  },
+  {
     providerKey: 'google_calendar',
     displayName: 'Google Calendar',
     category: 'Scheduling',

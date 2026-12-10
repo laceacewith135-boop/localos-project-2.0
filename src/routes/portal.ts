@@ -7,13 +7,20 @@ import {
   businesses,
   clientPortalAccess,
   contacts,
+  deals,
   gbpAudits,
   gbpProfiles,
+  googleAdsAccounts,
+  googleAdsCampaigns,
   invoices,
+  landingPages,
   organizations,
   reviews,
   tasks,
+  websitePages,
+  websites,
 } from '../db/schema.ts';
+import { computePaidVsOrganicComparison, formatCustomerId } from '../lib/google-ads-analytics.ts';
 import { checkRateLimit, generateOpaqueToken, hashToken } from '../lib/security.ts';
 import { logActivity } from '../lib/tenant.ts';
 import {
@@ -49,14 +56,36 @@ async function loadClientBusinessSnapshot(orgId: number, businessId: number) {
   if (!biz) return null;
 
   const [org] = await db
-    .select({ name: organizations.name, brandColor: organizations.brandColor, email: organizations.email })
+    .select({
+      name: organizations.name,
+      slug: organizations.slug,
+      brandColor: organizations.brandColor,
+      email: organizations.email,
+    })
     .from(organizations)
     .where(eq(organizations.id, orgId))
     .limit(1);
 
-  const [bizContacts, bizGbp, bizReviews, bizTasks, bizInvoices] = await Promise.all([
+  const [
+    bizContacts,
+    bizGbp,
+    bizReviews,
+    bizTasks,
+    bizInvoices,
+    bizWebsites,
+    bizDeals,
+    bizAdsAccounts,
+    bizAdsCampaigns,
+    bizLandingPages,
+    orgWebsitePages,
+  ] = await Promise.all([
     db
-      .select({ id: contacts.id })
+      .select({
+        id: contacts.id,
+        businessId: contacts.businessId,
+        leadSource: contacts.leadSource,
+        createdAt: contacts.createdAt,
+      })
       .from(contacts)
       .where(and(eq(contacts.organizationId, orgId), eq(contacts.businessId, businessId))),
     db
@@ -67,6 +96,7 @@ async function loadClientBusinessSnapshot(orgId: number, businessId: number) {
     db
       .select({
         id: reviews.id,
+        businessId: reviews.businessId,
         reviewerName: reviews.reviewerName,
         rating: reviews.rating,
         content: reviews.content,
@@ -105,7 +135,82 @@ async function loadClientBusinessSnapshot(orgId: number, businessId: number) {
       .where(and(eq(invoices.organizationId, orgId), eq(invoices.businessId, businessId)))
       .orderBy(desc(invoices.createdAt))
       .limit(20),
+    db
+      .select({
+        id: websites.id,
+        name: websites.name,
+        slug: websites.slug,
+        industry: websites.industry,
+        designConcept: websites.designConcept,
+        status: websites.status,
+        updatedAt: websites.updatedAt,
+      })
+      .from(websites)
+      .where(and(eq(websites.organizationId, orgId), eq(websites.businessId, businessId)))
+      .orderBy(desc(websites.updatedAt))
+      .limit(10),
+    db
+      .select({
+        businessId: deals.businessId,
+        contactId: deals.contactId,
+        status: deals.status,
+        valueCents: deals.valueCents,
+        closedAt: deals.closedAt,
+        createdAt: deals.createdAt,
+      })
+      .from(deals)
+      .where(and(eq(deals.organizationId, orgId), eq(deals.businessId, businessId))),
+    db
+      .select()
+      .from(googleAdsAccounts)
+      .where(and(eq(googleAdsAccounts.organizationId, orgId), eq(googleAdsAccounts.businessId, businessId)))
+      .orderBy(desc(googleAdsAccounts.createdAt)),
+    db
+      .select()
+      .from(googleAdsCampaigns)
+      .where(and(eq(googleAdsCampaigns.organizationId, orgId), eq(googleAdsCampaigns.businessId, businessId)))
+      .orderBy(desc(googleAdsCampaigns.createdAt)),
+    db
+      .select({
+        businessId: landingPages.businessId,
+        viewsCount: landingPages.viewsCount,
+        status: landingPages.status,
+      })
+      .from(landingPages)
+      .where(and(eq(landingPages.organizationId, orgId), eq(landingPages.businessId, businessId))),
+    db
+      .select({
+        websiteId: websitePages.websiteId,
+        viewsCount: websitePages.viewsCount,
+        status: websitePages.status,
+      })
+      .from(websitePages)
+      .where(eq(websitePages.organizationId, orgId)),
   ]);
+
+  const bizSiteIds = new Set(bizWebsites.map((w) => w.id));
+  const combinedPages = [
+    ...orgWebsitePages
+      .filter((p) => bizSiteIds.has(p.websiteId))
+      .map((p) => ({ businessId, viewsCount: p.viewsCount, status: p.status })),
+    ...bizLandingPages.map((p) => ({
+      businessId: p.businessId ?? businessId,
+      viewsCount: p.viewsCount,
+      status: p.status,
+    })),
+  ];
+
+  const paidVsOrganic = computePaidVsOrganicComparison({
+    businesses: [{ ...biz }],
+    accounts: bizAdsAccounts,
+    campaigns: bizAdsCampaigns,
+    contacts: bizContacts,
+    deals: bizDeals,
+    gbpProfiles: bizGbp,
+    reviews: bizReviews,
+    pages: combinedPages,
+    filterBusinessId: businessId,
+  });
 
   const contactIds = new Set(bizContacts.map((c) => c.id));
   const orgAppts = await db
@@ -116,6 +221,7 @@ async function loadClientBusinessSnapshot(orgId: number, businessId: number) {
       appointmentType: appointments.appointmentType,
       startsAt: appointments.startsAt,
       status: appointments.status,
+      meetingUrl: appointments.meetingUrl,
     })
     .from(appointments)
     .where(eq(appointments.organizationId, orgId))
@@ -135,7 +241,7 @@ async function loadClientBusinessSnapshot(orgId: number, businessId: number) {
   }
 
   return {
-    agency: org ?? { name: 'LocalGrowth OS', brandColor: '#1d4ed8', email: '' },
+    agency: org ?? { name: 'LocalGrowth OS', slug: '', brandColor: '#1d4ed8', email: '' },
     business: biz,
     gbpProfile: bizGbp[0] ?? null,
     latestAudit,
@@ -143,6 +249,30 @@ async function loadClientBusinessSnapshot(orgId: number, businessId: number) {
     tasks: bizTasks,
     invoices: bizInvoices,
     appointments: bizAppointments,
+    websites: bizWebsites,
+    googleAds: {
+      accounts: bizAdsAccounts.map((a) => ({
+        id: a.id,
+        accountName: a.accountName,
+        customerId: formatCustomerId(a.customerId),
+        status: a.status,
+        monthlyBudgetCents: a.monthlyBudgetCents,
+        lastSyncedAt: a.lastSyncedAt,
+      })),
+      campaigns: bizAdsCampaigns.map((c) => ({
+        id: c.id,
+        name: c.name,
+        campaignType: c.campaignType,
+        status: c.status,
+        targetLocation: c.targetLocation,
+        impressions: c.impressions,
+        clicks: c.clicks,
+        costCents: c.costCents,
+        conversions: c.conversions,
+        phoneCalls: c.phoneCalls,
+      })),
+      paidVsOrganic,
+    },
   };
 }
 

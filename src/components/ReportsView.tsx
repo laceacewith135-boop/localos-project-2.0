@@ -14,6 +14,7 @@ import {
 import { useCallback, useEffect, useState } from 'react';
 import { apiRequest, getActiveOrganizationId, getLocalSessionToken } from '../lib/api';
 import { auth } from '../lib/firebase';
+import type { PaidVsOrganicSummary } from '../lib/google-ads-analytics';
 import type { OrganizationSummary } from '../types/os';
 import {
   KpiMetricCard,
@@ -53,6 +54,7 @@ interface ReportPayload {
     activeForms: number;
     formSubmissionsInRange: number;
   };
+  paidVsOrganic?: PaidVsOrganicSummary;
   industryBreakdown: Array<{
     industry: string;
     businesses: number;
@@ -241,6 +243,99 @@ export function ReportsView({ activeOrg, onNotify }: ReportsViewProps) {
               detail={`${report.summary.appointmentsInRange} appts · ${report.summary.emailsSentTotal} campaign emails`}
             />
           </div>
+
+          {report.paidVsOrganic && (
+            <section className="bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Paid vs. Organic Acquisition Performance
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Google Ads paid local demand compared alongside organic GBP, website views, and CRM attribution
+                  </p>
+                </div>
+                <span className="text-xs font-mono tabular-nums text-slate-600">
+                  Paid Share:{' '}
+                  <strong className="text-blue-700">
+                    {report.paidVsOrganic.blended.paidLeadSharePercent}%
+                  </strong>{' '}
+                  · Organic Share:{' '}
+                  <strong className="text-emerald-700">
+                    {report.paidVsOrganic.blended.organicLeadSharePercent}%
+                  </strong>
+                </span>
+              </div>
+
+              <div className="p-5 space-y-4">
+                <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex">
+                  <div
+                    className="h-full bg-blue-600"
+                    style={{
+                      width: `${
+                        report.paidVsOrganic.blended.totalLeads > 0
+                          ? report.paidVsOrganic.blended.paidLeadSharePercent
+                          : 50
+                      }%`,
+                    }}
+                  />
+                  <div
+                    className="h-full bg-emerald-500"
+                    style={{
+                      width: `${
+                        report.paidVsOrganic.blended.totalLeads > 0
+                          ? report.paidVsOrganic.blended.organicLeadSharePercent
+                          : 50
+                      }%`,
+                    }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-4 text-xs">
+                  <div>
+                    <div className="text-[11px] text-slate-500">Google Ads Spend</div>
+                    <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                      {formatUsd(report.paidVsOrganic.paid.spendCents)}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">Paid Clicks / CTR</div>
+                    <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                      {report.paidVsOrganic.paid.clicks.toLocaleString()} ({report.paidVsOrganic.paid.ctrPercent}%)
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">Paid Leads / CPL</div>
+                    <div className="mt-0.5 font-mono font-semibold text-blue-700 tabular-nums">
+                      {report.paidVsOrganic.paid.conversions} (
+                      {report.paidVsOrganic.paid.cplCents > 0
+                        ? formatUsd(report.paidVsOrganic.paid.cplCents)
+                        : '—'}
+                      )
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">Paid ROAS</div>
+                    <div className="mt-0.5 font-mono font-semibold text-emerald-700 tabular-nums">
+                      {report.paidVsOrganic.paid.roas}x
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">Organic Views</div>
+                    <div className="mt-0.5 font-mono font-semibold text-slate-900 tabular-nums">
+                      {report.paidVsOrganic.organic.websiteViews.toLocaleString()}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="text-[11px] text-slate-500">Organic CRM Leads</div>
+                    <div className="mt-0.5 font-mono font-semibold text-emerald-700 tabular-nums">
+                      {report.paidVsOrganic.organic.organicLeads}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
             <section className="lg:col-span-2 bg-white border border-slate-200/90 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.03)]">

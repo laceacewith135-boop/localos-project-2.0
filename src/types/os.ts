@@ -30,6 +30,7 @@ export type NavSectionId =
   | 'calendar'
   | 'reputation'
   | 'gbp'
+  | 'google-ads'
   | 'websites'
   | 'forms'
   | 'social'
