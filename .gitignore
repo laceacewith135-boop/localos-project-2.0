@@ -6,3 +6,12 @@ coverage/
 *.log
 .env*
 !.env.example
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+.gmp_cache/
+localgrowth_pgdata/
+*.pgdata/
+

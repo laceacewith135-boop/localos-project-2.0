@@ -21,7 +21,7 @@ export async function migratePlaintextIntegrationSecrets(
     };
   }
 
-  const res = await pool.query<{ id: number; config: Record<string, unknown> }>(
+  const res = await pool.query(
     'SELECT id, config FROM integrations',
   );
   let migratedRows = 0;

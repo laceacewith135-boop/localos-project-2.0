@@ -3,7 +3,7 @@ import { and, asc, eq } from 'drizzle-orm';
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db } from './src/db/index.ts';
+import { db, initDbSchema } from './src/db/index.ts';
 import { ensureMultiAccountSchema } from './src/db/migrate.ts';
 import { organizations, websitePages, websites } from './src/db/schema.ts';
 import agencyRoutes from './src/routes/agency.ts';
@@ -149,6 +149,7 @@ async function resolvePublicSiteSeoHtml(params: {
 }
 
 async function startServer() {
+  await initDbSchema();
   await ensureMultiAccountSchema();
 
   const app = express();

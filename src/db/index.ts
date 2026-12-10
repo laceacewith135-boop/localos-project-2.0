@@ -1,39 +1,104 @@
-import { drizzle } from 'drizzle-orm/node-postgres';
-import { Pool } from 'pg';
+import { PGlite } from '@electric-sql/pglite';
+import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from './schema.ts';
+import path from 'node:path';
+import fs from 'node:fs';
+import { hashPassword } from '../lib/security.ts';
 
 declare global {
-  var _postgresPool: Pool | undefined;
+  var _activePgClient: any | undefined;
 }
 
-export const createPool = () => {
-  if (!global._postgresPool) {
-    const connectionString = process.env['DATABASE_URL'];
-    const port = process.env['SQL_PORT'] ? Number(process.env['SQL_PORT']) : undefined;
-    global._postgresPool = new Pool(
-      connectionString
-        ? {
-            connectionString,
-            max: 10,
-            connectionTimeoutMillis: 15000,
-          }
-        : {
-            host: process.env['SQL_HOST'],
-            ...(port ? { port } : {}),
-            user: process.env['SQL_USER'],
-            password: process.env['SQL_PASSWORD'],
-            database: process.env['SQL_DB_NAME'],
-            max: 10,
-            connectionTimeoutMillis: 15000,
-          },
-    );
+export const getPgClient = () => {
+  if (!global._activePgClient) {
+    const dataDir = path.resolve(process.cwd(), 'localgrowth_pgdata');
+    if (!fs.existsSync(dataDir)) {
+      try {
+        fs.mkdirSync(dataDir, { recursive: true });
+      } catch {
+        // ignore
+      }
+    }
 
-    global._postgresPool.on('error', (err) => {
-      console.error('Unexpected error on idle SQL pool client:', err);
-    });
+    const client = new PGlite(dataDir);
+
+    const origQuery = client.query.bind(client);
+    client.query = ((queryTextOrConfig: any, params?: any[], options?: any) => {
+      if (
+        typeof queryTextOrConfig === 'object' &&
+        queryTextOrConfig !== null &&
+        typeof queryTextOrConfig.text === 'string'
+      ) {
+        return origQuery(queryTextOrConfig.text, queryTextOrConfig.values || params, options);
+      }
+      return origQuery(queryTextOrConfig, params, options);
+    }) as any;
+
+    (client as any).on = (_event: string, _fn: (...args: any[]) => void) => client;
+
+    global._activePgClient = client;
   }
-  return global._postgresPool;
+  return global._activePgClient;
 };
 
-const pool = createPool();
-export const db = drizzle(pool, { schema });
+export const createPool = () => getPgClient();
+
+export async function initDbSchema(): Promise<void> {
+  const client = getPgClient();
+  try {
+    const check = await client.query(
+      "SELECT 1 FROM information_schema.tables WHERE table_name = 'organizations'",
+    );
+    if (!check.rows || check.rows.length === 0) {
+      const sqlPath = path.resolve(process.cwd(), 'drizzle/0000_adorable_nitro.sql');
+      if (fs.existsSync(sqlPath)) {
+        const sqlContent = fs.readFileSync(sqlPath, 'utf8');
+        const stmts = sqlContent.split('--> statement-breakpoint');
+        for (const s of stmts) {
+          const trimmed = s.trim();
+          if (trimmed) {
+            try {
+              await client.query(trimmed);
+            } catch (err) {
+              // ignore table exists or relation warnings
+            }
+          }
+        }
+      }
+    }
+
+    // Seed default admin user and agency organization if users table is empty
+    const adminCheck = await client.query(
+      "SELECT id FROM users WHERE email = 'admin@localgrowth.os'",
+    );
+    if (!adminCheck.rows || adminCheck.rows.length === 0) {
+      const pwdHash = hashPassword('Admin123!');
+      await client.query(
+        `INSERT INTO users (email, full_name, password_hash, job_title, avatar_initials)
+         VALUES ($1, $2, $3, $4, $5)`,
+        ['admin@localgrowth.os', 'LocalGrowth Admin', pwdHash, 'Agency Owner', 'LA'],
+      );
+      await client.query(
+        `INSERT INTO organizations (name, slug, account_type, status, industry_focus, website)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          'Summit Ridge Roofing Agency',
+          'summit-ridge-roofing',
+          'AGENCY',
+          'ACTIVE',
+          'Roofing',
+          'https://summitridgeroofing.example.com',
+        ],
+      );
+      await client.query(
+        `INSERT INTO organization_memberships (organization_id, user_id, role)
+         VALUES (1, 1, 'OWNER')`,
+      );
+    }
+  } catch (err) {
+    console.error('Failed to initialize database schema:', err);
+  }
+}
+
+const client = getPgClient();
+export const db = drizzle(client, { schema });
