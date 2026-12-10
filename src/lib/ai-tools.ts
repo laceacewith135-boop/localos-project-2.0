@@ -110,7 +110,9 @@ const createWebsiteTool: AiToolDefinition<z.infer<typeof createWebsiteSchema>> =
       brief.industry ||
       inferIndustryFromPrompt(args.prompt || args.businessName, 'Roofing')) as WebsiteIndustry;
     const concept: DesignConceptId =
-      args.designConcept || INDUSTRY_INTELLIGENCE[industry].recommendedConcept;
+      args.designConcept ||
+      brief.designConcept ||
+      INDUSTRY_INTELLIGENCE[industry].recommendedConcept;
 
     const businessName =
       args.businessName?.trim() || brief.businessName || `${industry} Studio Site`;
@@ -129,6 +131,9 @@ const createWebsiteTool: AiToolDefinition<z.infer<typeof createWebsiteSchema>> =
       phone,
       whatsappNumber,
       offer,
+      brandPrimary: brief.brandPrimary,
+      brandAccent: brief.brandAccent,
+      serviceAreas: brief.serviceAreas,
       prompt: args.prompt,
       status: 'DRAFT',
     });
