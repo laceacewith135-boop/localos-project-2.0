@@ -7,6 +7,7 @@ import {
 import { auth } from './firebase';
 
 export const GOOGLE_CALENDAR_SCOPES = [
+  'https://www.googleapis.com/auth/calendar',
   'https://www.googleapis.com/auth/calendar.events',
 ] as const;
 
@@ -132,14 +133,47 @@ export async function fetchGoogleCalendarEvents(
   }
 
   if (!res.ok) {
-    const errorText = await res.text().catch(() => '');
-    throw new Error(`Google Calendar API returned error (${res.status}): ${errorText.slice(0, 160)}`);
+    const errorMsg = await parseGoogleCalendarApiError(res, 'Google Calendar API returned error');
+    throw new Error(errorMsg);
   }
 
   const data = (await res.json()) as { items?: GoogleCalendarEvent[] };
   return (data.items || []).filter(
     (e) => e.status !== 'cancelled' && (e.start?.dateTime || e.start?.date),
   );
+}
+
+async function parseGoogleCalendarApiError(res: Response, fallbackPrefix: string): Promise<string> {
+  const errorText = await res.text().catch(() => '');
+  let message = '';
+  let reason = '';
+  try {
+    const data = JSON.parse(errorText);
+    message = data?.error?.message || '';
+    reason = data?.error?.errors?.[0]?.reason || '';
+  } catch {
+    // not JSON
+  }
+
+  if (res.status === 403) {
+    if (
+      reason === 'accessNotConfigured' ||
+      message.includes('has not been used in project') ||
+      message.includes('disabled')
+    ) {
+      return 'Google Calendar API is not enabled for this project. Please approve the Google Calendar integration setup card to enable the Google Calendar API.';
+    }
+    if (
+      reason === 'insufficientPermissions' ||
+      message.toLowerCase().includes('insufficient') ||
+      message.toLowerCase().includes('permission')
+    ) {
+      return 'Google account permissions were not granted for Calendar. Please sign in again and ensure you grant permission to view and edit Google Calendar events on the consent screen.';
+    }
+    return `Google Calendar access forbidden (403): ${message || 'Access denied by Google Calendar. Ensure two-way calendar sync permissions are accepted.'}`;
+  }
+
+  return `${fallbackPrefix} (${res.status}): ${message || errorText.slice(0, 160)}`;
 }
 
 export async function createGoogleCalendarEvent(
@@ -193,8 +227,8 @@ export async function createGoogleCalendarEvent(
   }
 
   if (!res.ok) {
-    const errorText = await res.text().catch(() => '');
-    throw new Error(`Failed to create Google Calendar event: ${errorText.slice(0, 160)}`);
+    const errorMsg = await parseGoogleCalendarApiError(res, 'Failed to create Google Calendar event');
+    throw new Error(errorMsg);
   }
 
   return (await res.json()) as GoogleCalendarEvent;
@@ -221,7 +255,7 @@ export async function deleteGoogleCalendarEvent(
   }
 
   if (!res.ok && res.status !== 404) {
-    const errorText = await res.text().catch(() => '');
-    throw new Error(`Failed to delete Google Calendar event: ${errorText.slice(0, 160)}`);
+    const errorMsg = await parseGoogleCalendarApiError(res, 'Failed to delete Google Calendar event');
+    throw new Error(errorMsg);
   }
 }
