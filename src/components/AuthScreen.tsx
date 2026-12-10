@@ -69,7 +69,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         const res = await apiRequest<AuthSuccessPayload>('/api/auth/login', {
           method: 'POST',
           skipAuth: true,
-          body: JSON.stringify({ email, password }),
+          body: JSON.stringify({ email: email.trim(), password }),
         });
         if (res.token) {
           setLocalSessionToken(res.token);
@@ -79,7 +79,12 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
         const res = await apiRequest<AuthSuccessPayload>('/api/auth/register', {
           method: 'POST',
           skipAuth: true,
-          body: JSON.stringify({ fullName, agencyName, email, password }),
+          body: JSON.stringify({
+            fullName: fullName.trim(),
+            agencyName: agencyName.trim(),
+            email: email.trim(),
+            password,
+          }),
         });
         if (res.token) {
           setLocalSessionToken(res.token);
@@ -91,7 +96,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
           {
             method: 'POST',
             skipAuth: true,
-            body: JSON.stringify({ email }),
+            body: JSON.stringify({ email: email.trim() }),
           },
         );
         setStatusMessage(res.message);
@@ -141,9 +146,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
           </div>
 
           <div className="mt-14 max-w-md">
-            <p className="text-xs font-medium text-blue-400">
-              Multi-Client Operating System
-            </p>
+            <p className="text-xs font-medium text-blue-400">Multi-Client Operating System</p>
             <h1 className="mt-2.5 text-3xl font-bold tracking-tight text-white leading-[1.18]">
               Run your local service agency and client workspaces in one system.
             </h1>
@@ -157,9 +160,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             <div className="flex gap-3.5">
               <span className="font-mono text-xs text-blue-400 mt-0.5 tabular-nums">01</span>
               <div>
-                <h2 className="text-sm font-semibold text-white">
-                  Isolated Client Sub-Accounts
-                </h2>
+                <h2 className="text-sm font-semibold text-white">Isolated Client Sub-Accounts</h2>
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">
                   Switch cleanly between Agency Mode and individual client workspaces with enforced
                   role and module permissions.
@@ -169,24 +170,19 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             <div className="flex gap-3.5">
               <span className="font-mono text-xs text-blue-400 mt-0.5 tabular-nums">02</span>
               <div>
-                <h2 className="text-sm font-semibold text-white">
-                  GBP, Reputation &amp; Pipeline Velocity
-                </h2>
+                <h2 className="text-sm font-semibold text-white">GBP, Reputation &amp; Pipeline</h2>
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  Connect Google Business Profile, Calendar, and Gmail directly to real CRM leads,
-                  booking schedules, and review queues.
+                  Connect Google Business Profile, Calendar, and Gmail to CRM leads, bookings, and
+                  review queues.
                 </p>
               </div>
             </div>
             <div className="flex gap-3.5">
               <span className="font-mono text-xs text-blue-400 mt-0.5 tabular-nums">03</span>
               <div>
-                <h2 className="text-sm font-semibold text-white">
-                  Client Portal &amp; Transparent Billing
-                </h2>
+                <h2 className="text-sm font-semibold text-white">Client Portal &amp; Billing</h2>
                 <p className="mt-1 text-xs text-slate-400 leading-relaxed">
-                  Deliver scoped client portals, recurring retainer invoices, and verifiable metrics
-                  with zero clutter.
+                  Scoped client portals, retainers, and metrics without clutter.
                 </p>
               </div>
             </div>
@@ -195,7 +191,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
         <div className="mt-10 pt-6 border-t border-white/[0.08] flex items-center gap-2 text-xs text-slate-400">
           <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
-          <span>Tenant-isolated workspaces · Role-based access control</span>
+          <span>Self-hosted · Local email auth · Optional Google</span>
         </div>
       </div>
 
@@ -209,14 +205,28 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               {mode === 'reset' && 'Set a new password'}
             </h2>
             <p className="mt-1.5 text-sm text-slate-500">
-              {mode === 'login' && 'Access your agency dashboard, client accounts, and CRM.'}
-              {mode === 'register' &&
-                'Set up your agency owner profile and central organization workspace.'}
-              {mode === 'forgot' &&
-                'Enter your account email to generate a time-limited reset token.'}
+              {mode === 'login' && 'Use email/password (recommended for local installs).'}
+              {mode === 'register' && 'Create an owner account and agency workspace.'}
+              {mode === 'forgot' && 'Enter your account email to generate a reset token.'}
               {mode === 'reset' && 'Apply your reset token and choose a new password.'}
             </p>
           </div>
+
+          {mode === 'login' && (
+            <div className="mb-5 p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 leading-relaxed">
+              <p className="font-semibold text-slate-900">Local first-run tip</p>
+              <p className="mt-1">
+                Easiest path: click <span className="font-medium">Create workspace</span> below and
+                register a new account.
+              </p>
+              <p className="mt-1">
+                If the app already seeded an admin, email is{' '}
+                <span className="font-mono">admin@localgrowth.os</span> and the password was printed
+                in the server console (also in <span className="font-mono">.admin-credentials</span>
+                ). Older installs may still use <span className="font-mono">Admin123!</span>.
+              </p>
+            </div>
+          )}
 
           {errorMessage && (
             <div
@@ -238,43 +248,6 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               <p className="font-semibold">Development Reset Token</p>
               <p className="mt-1 break-all font-mono text-[11px]">{devPreviewToken}</p>
             </div>
-          )}
-
-          {(mode === 'login' || mode === 'register') && (
-            <>
-              <button
-                type="button"
-                onClick={handleGoogleLogin}
-                disabled={loading}
-                className="w-full h-10 flex items-center justify-center gap-2.5 px-4 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50 hover:border-slate-400 disabled:opacity-50"
-              >
-                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                  <path
-                    fill="#4285F4"
-                    d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
-                  />
-                  <path
-                    fill="#34A853"
-                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
-                  />
-                  <path
-                    fill="#FBBC05"
-                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
-                  />
-                  <path
-                    fill="#EA4335"
-                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
-                  />
-                </svg>
-                <span>Continue with Google</span>
-              </button>
-
-              <div className="my-5 flex items-center gap-3">
-                <div className="h-px flex-1 bg-slate-200" />
-                <span className="text-xs text-slate-400">or sign in with email</span>
-                <div className="h-px flex-1 bg-slate-200" />
-              </div>
-            </>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -343,7 +316,9 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             {(mode === 'login' || mode === 'register') && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700">Password</label>
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700">
+                    Password
+                  </label>
                   {mode === 'login' && (
                     <button
                       type="button"
@@ -431,50 +406,99 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             >
               <span>
                 {loading
-                  ? 'Signing in...'
+                  ? 'Working...'
                   : mode === 'login'
-                    ? 'Sign In'
+                    ? 'Sign In with Email'
                     : mode === 'register'
                       ? 'Create Workspace'
                       : mode === 'forgot'
                         ? 'Send Reset Token'
                         : 'Update Password'}
               </span>
-              <ArrowRight className="w-4 h-4" />
+              {!loading && <ArrowRight className="w-4 h-4" />}
             </button>
           </form>
 
-          <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
-            {mode === 'login' ? (
-              <>
-                <span>New to LocalGrowth OS?</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMessage(null);
-                    setStatusMessage(null);
-                    setMode('register');
-                  }}
-                  className="font-semibold text-blue-600 hover:text-blue-700"
-                >
-                  Create agency workspace
-                </button>
-              </>
-            ) : (
-              <>
-                <span>Already have an account?</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMessage(null);
-                    setStatusMessage(null);
-                    setMode('login');
-                  }}
-                  className="font-semibold text-blue-600 hover:text-blue-700"
-                >
-                  Back to sign in
-                </button>
-              </>
+          {(mode === 'login' || mode === 'register') && (
+            <>
+              <div className="my-5 flex items-center gap-3">
+                <div className="h-px flex-1 bg-slate-200" />
+                <span className="text-xs text-slate-400">optional</span>
+                <div className="h-px flex-1 bg-slate-200" />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                disabled={loading}
+                className="w-full h-10 flex items-center justify-center gap-2.5 px-4 rounded-lg border border-slate-300 bg-white text-sm font-medium text-slate-800 hover:bg-slate-50 hover:border-slate-400 disabled:opacity-50"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#4285F4"
+                    d="M23.745 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-8.97z"
+                  />
+                  <path
+                    fill="#34A853"
+                    d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24z"
+                  />
+                  <path
+                    fill="#FBBC05"
+                    d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14z"
+                  />
+                  <path
+                    fill="#EA4335"
+                    d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96z"
+                  />
+                </svg>
+                <span>Continue with Google</span>
+              </button>
+              <p className="mt-2 text-[11px] text-slate-400 text-center">
+                Google requires this host in Firebase Authorized domains. Prefer email for local
+                self-hosting.
+              </p>
+            </>
+          )}
+
+          <div className="mt-6 text-center text-xs text-slate-500">
+            {mode === 'login' && (
+              <button
+                type="button"
+                className="font-medium text-blue-600 hover:text-blue-700"
+                onClick={() => {
+                  setErrorMessage(null);
+                  setStatusMessage(null);
+                  setMode('register');
+                }}
+              >
+                Create workspace
+              </button>
+            )}
+            {mode === 'register' && (
+              <button
+                type="button"
+                className="font-medium text-blue-600 hover:text-blue-700"
+                onClick={() => {
+                  setErrorMessage(null);
+                  setStatusMessage(null);
+                  setMode('login');
+                }}
+              >
+                Already have an account? Sign in
+              </button>
+            )}
+            {(mode === 'forgot' || mode === 'reset') && (
+              <button
+                type="button"
+                className="font-medium text-blue-600 hover:text-blue-700"
+                onClick={() => {
+                  setErrorMessage(null);
+                  setStatusMessage(null);
+                  setMode('login');
+                }}
+              >
+                Back to sign in
+              </button>
             )}
           </div>
         </div>
