@@ -11,7 +11,7 @@
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "db:push": "drizzle-kit push --config=src/db/drizzle.config.ts",
+    "db:push": "echo 'LEGACY: Runtime uses PGlite; schema is applied by initDbSchema on start. db:push needs external Postgres SQL_* env.' && drizzle-kit push --config=src/db/drizzle.config.ts",
     "db:migrate": "tsx src/db/migrate.ts"
   },
   "dependencies": {

@@ -13,16 +13,14 @@ Self-hosted, free-first marketing agency operating system designed for agencies 
   - Multi-tenant organization isolation enforced server-side (`X-Organization-Id` validated against `organization_memberships`)
   - 6-tier RBAC (`OWNER`, `ADMIN`, `MANAGER`, `SALES_REP`, `MARKETING_SPECIALIST`, `CLIENT`)
 
-## Default login (first run)
+## First-run admin login
 
-On first start the app seeds:
+On the **first** start the app seeds an owner account and prints a **random password** once:
 
-| Field | Value |
-|-------|--------|
-| Email | `admin@localgrowth.os` |
-| Password | `Admin123!` |
+- Email: `admin@localgrowth.os`
+- Password: shown in the server console and written to `.admin-credentials` (gitignored)
 
-Change this password after first login.
+Change this password after first login, then delete `.admin-credentials`.
 
 ## Windows 10/11 Local Setup (PowerShell)
 
@@ -42,16 +40,16 @@ ollama serve
 ```powershell
 .\setup.ps1
 ```
-This checks Node.js, creates `.env` from `.env.example` (if missing), and installs npm dependencies.
+Checks Node.js, creates `.env` from `.env.example` if missing, installs npm dependencies.
 
 ### 3. Start LocalGrowth OS
 ```powershell
 .\start.ps1
 ```
-This launches the app at `http://localhost:3000`.  
-PGlite creates/uses `./localgrowth_pgdata` automatically and applies the schema + seed on first run.
+App: **http://localhost:3000**  
+PGlite uses `./localgrowth_pgdata` and applies schema + seed on first run.
 
-Optional: start Mailpit only (local email catcher) with:
+Optional Mailpit:
 ```powershell
 docker compose up -d mailpit
 ```
@@ -61,30 +59,27 @@ Then open http://localhost:8025
 ```powershell
 .\stop.ps1
 ```
-Stops any optional Docker services (Mailpit). The app itself is stopped with Ctrl+C in the terminal running `start.ps1`.  
-Your PGlite data in `./localgrowth_pgdata` is preserved.
+Stops optional Mailpit. Stop the app with **Ctrl+C** in the `start.ps1` terminal.  
+PGlite data in `./localgrowth_pgdata` is preserved.
 
-### 5. Backup / restore (PGlite data directory)
+### 5. Backup / restore
 
-Copy the data folder while the app is stopped:
+**Stop the app first**, then:
 
 ```powershell
-# Backup
-Copy-Item -Recurse .\localgrowth_pgdata .\backups\localgrowth-pgdata-YYYYMMDD-HHMMSS
-
-# Restore (app stopped)
-Remove-Item -Recurse -Force .\localgrowth_pgdata
-Copy-Item -Recurse .\backups\localgrowth-pgdata-YYYYMMDD-HHMMSS .\localgrowth_pgdata
+.\backup.ps1
+.\restore.ps1 -BackupDir .\backups\localgrowth-pgdata-YYYYMMDD-HHMMSS
 ```
 
-> Note: The older `backup.ps1` / `restore.ps1` scripts targeted Docker Postgres dumps and are no longer the primary path.
+These copy the PGlite data directory under `./backups/`.
 
 ## Environment variables
 
-See `.env.example`. Core required values for a basic local run:
+See `.env.example`. Useful for a basic local run:
 
 - `OLLAMA_BASE_URL` / `OLLAMA_MODEL`
 - `APP_URL`
 - `APP_ENCRYPTION_KEY` (generate with `openssl rand -hex 32` before saving integration secrets)
 
-`SQL_*` variables are **legacy / optional** and are not used by the PGlite runtime.
+`SQL_*` variables are **legacy** and are **not** used by the PGlite runtime.  
+`npm run db:push` is only for optional external Postgres experiments; normal schema setup is automatic via `initDbSchema()`.

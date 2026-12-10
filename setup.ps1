@@ -28,4 +28,4 @@ Write-Host "Setup complete." -ForegroundColor Green
 Write-Host "  1. (Optional) ollama pull qwen3:4b" -ForegroundColor DarkGray
 Write-Host "  2. Run .\start.ps1" -ForegroundColor DarkGray
 Write-Host "  3. Open http://localhost:3000" -ForegroundColor DarkGray
-Write-Host "  Default login: admin@localgrowth.os / Admin123!" -ForegroundColor Yellow
+Write-Host "  On first start a random admin password is printed and saved to .admin-credentials" -ForegroundColor Yellow

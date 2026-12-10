@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/pglite';
 import * as schema from './schema.ts';
 import path from 'node:path';
 import fs from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { hashPassword } from '../lib/security.ts';
 
 declare global {
@@ -43,6 +44,14 @@ export const getPgClient = () => {
 
 export const createPool = () => getPgClient();
 
+function generateAdminPassword(): string {
+  // 18 random bytes → base64url-ish, easy to type, no ambiguous chars
+  return randomBytes(18)
+    .toString('base64')
+    .replace(/[+/=]/g, (c) => (c === '+' ? 'x' : c === '/' ? 'y' : ''))
+    .slice(0, 20);
+}
+
 export async function initDbSchema(): Promise<void> {
   const client = getPgClient();
   try {
@@ -59,7 +68,7 @@ export async function initDbSchema(): Promise<void> {
           if (trimmed) {
             try {
               await client.query(trimmed);
-            } catch (err) {
+            } catch {
               // ignore table exists or relation warnings
             }
           }
@@ -72,7 +81,8 @@ export async function initDbSchema(): Promise<void> {
       "SELECT id FROM users WHERE email = 'admin@localgrowth.os'",
     );
     if (!adminCheck.rows || adminCheck.rows.length === 0) {
-      const pwdHash = hashPassword('Admin123!');
+      const plainPassword = generateAdminPassword();
+      const pwdHash = hashPassword(plainPassword);
 
       const userRes = await client.query(
         `INSERT INTO users (email, full_name, password_hash, job_title, avatar_initials)
@@ -106,6 +116,30 @@ export async function initDbSchema(): Promise<void> {
       } else {
         console.warn('Seed skipped membership: missing user or organization id from INSERT RETURNING');
       }
+
+      // One-time credentials file (gitignored). Shown only on first seed.
+      const credsPath = path.resolve(process.cwd(), '.admin-credentials');
+      const credsBody =
+        `# LocalGrowth OS — first-run admin credentials\n` +
+        `# Generated once. Change this password after first login.\n` +
+        `# Delete this file after you have saved the password.\n` +
+        `email=admin@localgrowth.os\n` +
+        `password=${plainPassword}\n`;
+      try {
+        fs.writeFileSync(credsPath, credsBody, { encoding: 'utf8', mode: 0o600 });
+      } catch {
+        // still print below
+      }
+
+      console.log('');
+      console.log('============================================================');
+      console.log('  LocalGrowth OS — first-run admin account created');
+      console.log('  Email:    admin@localgrowth.os');
+      console.log(`  Password: ${plainPassword}`);
+      console.log('  Also written to: .admin-credentials (gitignored)');
+      console.log('  Change this password after first login.');
+      console.log('============================================================');
+      console.log('');
     }
   } catch (err) {
     console.error('Failed to initialize database schema:', err);

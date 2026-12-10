@@ -6,6 +6,7 @@ coverage/
 *.log
 .env*
 !.env.example
+.admin-credentials
 *.db
 *.db-shm
 *.db-wal
@@ -14,4 +15,4 @@ coverage/
 .gmp_cache/
 localgrowth_pgdata/
 *.pgdata/
-
+backups/
