@@ -1,18 +1,10 @@
-import { and, asc, desc, eq, ilike } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   aiConversations,
   aiMessages,
   aiToolExecutions,
-  appointments,
   businesses,
-  contacts,
-  forms,
-  invoices,
-  landingPages,
-  notifications,
-  organizations,
-  tasks,
 } from '../db/schema.ts';
 import {
   AI_TOOLS_MAP,
@@ -24,15 +16,13 @@ import {
   type ToolExecutionOutcome,
   wrapUntrustedBlock,
 } from './ai-tools.ts';
-import { chatWithOllama, generateWithOllama, type OllamaChatMessage } from './ollama.ts';
+import { chatWithOllama, type OllamaChatMessage } from './ollama.ts';
 import {
   canAccessModule,
-  DEFAULT_ENABLED_MODULES,
   type ModuleKey,
   type ModulePermissionLevel,
-  resolveEffectivePermissions,
 } from './permissions.ts';
-import { logActivity } from './tenant.ts';
+import { canAccessAiConversation } from './security.ts';
 
 export type AgentActionType =
   | 'BUILD_LANDING_PAGE'
@@ -160,338 +150,6 @@ export interface CreateContactParams {
 
 export interface QueryPlatformParams {
   queryType?: 'SUMMARY' | 'APPOINTMENTS' | 'INVOICES' | 'PAGES' | 'TASKS' | 'BUSINESSES';
-}
-
-function slugify(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/(^-|-$)+/g, '')
-    .slice(0, 60);
-}
-
-function parseRelativeDateTime(raw?: string): Date {
-  return parseDateInput(raw) ?? new Date(Date.now() + 24 * 3600 * 1000);
-}
-
-export async function executeBuildLandingPage(
-  orgId: number,
-  userId: number,
-  params: BuildLandingPageParams,
-): Promise<AgentActionResult> {
-  try {
-    const [org] = await db
-      .select({ id: organizations.id, name: organizations.name, slug: organizations.slug })
-      .from(organizations)
-      .where(eq(organizations.id, orgId))
-      .limit(1);
-
-    if (!org) {
-      return {
-        action: 'BUILD_LANDING_PAGE',
-        status: 'ERROR',
-        title: 'Organization Not Found',
-        summary: 'Cannot build landing page without valid organization context.',
-        details: {},
-        error: 'Active organization not found.',
-      };
-    }
-
-    const title = params.title.trim() || 'High-Converting Local Trade Services';
-    const slug = slugify(params.slug || title || 'lead-page');
-    const industry = params.industry?.trim() || 'Roofing';
-    const headline =
-      params.headline?.trim() ||
-      `Top-Rated ${industry} Services in Your Area — Licensed, Bonded & Insured`;
-    const subheadline =
-      params.subheadline?.trim() ||
-      'Get guaranteed upfront pricing, same-day inspection appointments, and certified local craftmanship with a 100% satisfaction guarantee.';
-    const ctaLabel = params.ctaLabel?.trim() || 'Get Your Free Quote & Inspection';
-    const phone = params.phone?.trim() || '(555) 019-2834';
-    const status = params.status || 'DRAFT';
-
-    const defaultSections = [
-      {
-        type: 'services' as const,
-        heading: `Our Professional ${industry} Solutions`,
-        body: `From emergency repairs to complete replacements, our licensed ${industry.toLowerCase()} crews provide long-lasting workmanship with premium materials.`,
-        items: [
-          'Full Property Inspection & Damage Assessment',
-          'Fast Emergency Dispatch & Same-Day Estimates',
-          'Licensed, Certified & Insured Technicians',
-        ],
-      },
-      {
-        type: 'proof' as const,
-        heading: 'Why Local Homeowners & Businesses Trust Us',
-        body: 'Over 500+ five-star reviews across Google Business Profile and verified local service projects.',
-        items: ['5-Star Verified Reviews', 'Upfront Written Estimates'],
-      },
-    ];
-
-    const sections = params.sections && params.sections.length > 0 ? params.sections : defaultSections;
-
-    let formId: number | null = null;
-    if (params.createForm !== false) {
-      const [form] = await db
-        .insert(forms)
-        .values({
-          organizationId: orgId,
-          businessId: params.businessId ?? null,
-          name: `${title} Lead Capture Form`,
-          formType: 'LEAD_FORM',
-          description: `Quote request form for ${title}`,
-          submitLabel: ctaLabel,
-          fields: [
-            { name: 'full_name', label: 'Full Name', type: 'text', required: true },
-            { name: 'phone', label: 'Phone Number', type: 'phone', required: true },
-            { name: 'email', label: 'Email Address', type: 'email', required: false },
-          ],
-          isActive: true,
-        })
-        .returning();
-      formId = form.id;
-    }
-
-    const [created] = await db
-      .insert(landingPages)
-      .values({
-        organizationId: orgId,
-        businessId: params.businessId ?? null,
-        formId,
-        title,
-        slug,
-        industry,
-        headline,
-        subheadline,
-        ctaLabel,
-        phone,
-        sections,
-        status,
-      })
-      .returning();
-
-    await logActivity({
-      organizationId: orgId,
-      userId,
-      action: 'ai.built_landing_page',
-      entityType: 'landing_page',
-      entityId: String(created.id),
-      summary: `AI generated landing page "${title}" (${status})`,
-    });
-
-    return {
-      action: 'BUILD_LANDING_PAGE',
-      status: 'SUCCESS',
-      title: `Landing Page ${status === 'PUBLISHED' ? 'Published' : 'Created'}: ${title}`,
-      summary: `Created ${status} landing page at /p/${org.slug}/${slug}`,
-      details: { pageId: created.id, slug, status, formId, publicUrl: `/p/${org.slug}/${slug}` },
-      navigationTarget: { section: 'websites', label: 'Open Web Builder', url: `/p/${org.slug}/${slug}` },
-    };
-  } catch (err) {
-    return {
-      action: 'BUILD_LANDING_PAGE',
-      status: 'ERROR',
-      title: 'Failed to Build Landing Page',
-      summary: err instanceof Error ? err.message : 'Database error.',
-      details: {},
-      error: String(err),
-    };
-  }
-}
-
-export async function executeCreateAppointment(
-  orgId: number,
-  userId: number,
-  params: CreateAppointmentParams,
-): Promise<AgentActionResult> {
-  const perms = resolveEffectivePermissions({
-    role: 'OWNER',
-    accountType: 'AGENCY',
-    enabledModules: DEFAULT_ENABLED_MODULES,
-  });
-  const res = await runAuthorizedTool(
-    'book_appointment',
-    {
-      title: params.title || `${params.appointmentType || 'GBP Discovery Call'} with Client`,
-      startsAt: parseRelativeDateTime(params.startsAt).toISOString(),
-      durationMinutes: params.durationMinutes || 30,
-      appointmentType: params.appointmentType || 'GBP Discovery Call',
-      contactId: params.contactId ?? null,
-      contactName: params.contactName,
-      contactEmail: params.contactEmail,
-      notes: params.notes || '',
-    },
-    { orgId, userId, orgStatus: 'ACTIVE', effectivePermissions: perms },
-  );
-  if (res.requiresApproval) {
-    const out = await executeApprovedToolDirect('book_appointment', res.parsedArgs, {
-      orgId,
-      userId,
-      orgStatus: 'ACTIVE',
-      effectivePermissions: perms,
-    });
-    return {
-      action: 'CREATE_APPOINTMENT',
-      status: out.ok ? 'SUCCESS' : 'ERROR',
-      title: out.ok ? 'Appointment Confirmed' : 'Booking Conflict',
-      summary: out.summary,
-      details: out.data,
-      navigationTarget: out.navigationTarget,
-      error: out.error,
-    };
-  }
-  return {
-    action: 'CREATE_APPOINTMENT',
-    status: res.ok ? 'SUCCESS' : 'ERROR',
-    title: 'Booking Status',
-    summary: res.error || res.outcome?.summary || 'Processed',
-    details: res.outcome?.data || {},
-    error: res.error,
-  };
-}
-
-export async function executeCreateInvoice(
-  orgId: number,
-  userId: number,
-  params: CreateInvoiceParams,
-): Promise<AgentActionResult> {
-  try {
-    const amountCents = Math.round((params.amountDollars || 0) * 100);
-    if (amountCents <= 0) throw new Error('Invoice amount must be greater than $0.');
-    let businessId = params.businessId ?? null;
-    if (!businessId && params.businessName) {
-      const [biz] = await db
-        .select({ id: businesses.id })
-        .from(businesses)
-        .where(and(eq(businesses.organizationId, orgId), ilike(businesses.name, `%${params.businessName}%`)))
-        .limit(1);
-      if (biz) businessId = biz.id;
-    }
-    const invoiceNumber = `INV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
-    const dueAt = new Date(Date.now() + (params.dueInDays || 14) * 86_400_000);
-    const [created] = await db
-      .insert(invoices)
-      .values({
-        organizationId: orgId,
-        businessId,
-        invoiceNumber,
-        title: params.title || 'Marketing Retainer',
-        amountCents,
-        isRecurring: Boolean(params.isRecurring),
-        status: 'SENT',
-        dueAt,
-      })
-      .returning();
-    await db.insert(notifications).values({
-      organizationId: orgId,
-      title: `Invoice ${created.invoiceNumber} created`,
-      body: `${created.title} ($${(amountCents / 100).toFixed(2)})`,
-      category: 'billing',
-    });
-    return {
-      action: 'CREATE_INVOICE',
-      status: 'SUCCESS',
-      title: `Invoice Generated: ${created.invoiceNumber}`,
-      summary: `Created invoice "${created.title}" for $${(amountCents / 100).toFixed(2)}.`,
-      details: { invoiceId: created.id, invoiceNumber: created.invoiceNumber, amountCents },
-      navigationTarget: { section: 'payments', label: 'View Billing & Invoices' },
-    };
-  } catch (err) {
-    return {
-      action: 'CREATE_INVOICE',
-      status: 'ERROR',
-      title: 'Invoice Creation Failed',
-      summary: err instanceof Error ? err.message : 'Could not create invoice.',
-      details: {},
-      error: String(err),
-    };
-  }
-}
-
-export async function executeCreateTask(
-  orgId: number,
-  userId: number,
-  params: CreateTaskParams,
-): Promise<AgentActionResult> {
-  const dueAt = new Date(Date.now() + (params.dueInDays || 3) * 86_400_000);
-  const priority = params.priority || 'MEDIUM';
-  const [created] = await db
-    .insert(tasks)
-    .values({
-      organizationId: orgId,
-      assignedUserId: userId,
-      title: params.title || 'Local SEO Audit',
-      description: params.description || 'Created by AI Assistant.',
-      priority,
-      status: 'TODO',
-      dueAt,
-    })
-    .returning();
-  return {
-    action: 'CREATE_TASK',
-    status: 'SUCCESS',
-    title: `Task Created [${priority}]: ${created.title}`,
-    summary: `Assigned to task board due ${dueAt.toLocaleDateString()}.`,
-    details: { taskId: created.id, title: created.title, priority },
-    navigationTarget: { section: 'tasks', label: 'Open Task Board' },
-  };
-}
-
-export async function executeCreateContact(
-  orgId: number,
-  userId: number,
-  params: CreateContactParams,
-): Promise<AgentActionResult> {
-  const firstName = params.firstName.trim() || 'New';
-  const lastName = params.lastName?.trim() || 'Lead';
-  const [created] = await db
-    .insert(contacts)
-    .values({
-      organizationId: orgId,
-      ownerId: userId,
-      firstName,
-      lastName,
-      businessName: params.businessName?.trim() || '',
-      email: params.email || '',
-      phone: params.phone || '',
-      industry: params.industry?.trim() || 'Roofing',
-      status: 'NEW_LEAD',
-      leadSource: 'AI Operator',
-    })
-    .returning();
-  return {
-    action: 'CREATE_CONTACT',
-    status: 'SUCCESS',
-    title: `Contact Added: ${firstName} ${lastName}`,
-    summary: 'Added to CRM as New Lead.',
-    details: { contactId: created.id },
-    navigationTarget: { section: 'crm', label: 'View in CRM' },
-  };
-}
-
-export async function executeQueryPlatform(orgId: number): Promise<AgentActionResult> {
-  const [appts, invs, pages, bizs, openTasks] = await Promise.all([
-    db.select().from(appointments).where(eq(appointments.organizationId, orgId)).limit(5),
-    db.select().from(invoices).where(eq(invoices.organizationId, orgId)).limit(5),
-    db.select().from(landingPages).where(eq(landingPages.organizationId, orgId)).limit(5),
-    db.select().from(businesses).where(eq(businesses.organizationId, orgId)).limit(5),
-    db.select().from(tasks).where(and(eq(tasks.organizationId, orgId), eq(tasks.status, 'TODO'))).limit(5),
-  ]);
-  return {
-    action: 'QUERY_PLATFORM',
-    status: 'SUCCESS',
-    title: 'Platform Overview Query',
-    summary: `Landing Pages: ${pages.length} · Appointments: ${appts.length} · Invoices: ${invs.length} · Businesses: ${bizs.length} · Open Tasks: ${openTasks.length}`,
-    details: {
-      landingPagesCount: pages.length,
-      appointmentsCount: appts.length,
-      invoicesCount: invs.length,
-      businessesCount: bizs.length,
-      tasksCount: openTasks.length,
-    },
-    navigationTarget: { section: 'dashboard', label: 'Open Dashboard' },
-  };
 }
 
 export function parseIntentFromNaturalLanguage(prompt: string): {
@@ -665,57 +323,6 @@ export function parseIntentFromNaturalLanguage(prompt: string): {
     action: 'NONE',
     params: {},
     explanation: 'Ready to help with websites, calendar bookings, CRM, messaging, workflows, reputation, and reporting.',
-  };
-}
-
-export async function runAutonomousOperator(params: {
-  orgId: number;
-  userId: number;
-  prompt: string;
-  baseUrl?: string;
-  model?: string;
-}): Promise<AgentExecutionResponse> {
-  const startedAt = Date.now();
-  const modelResult = await generateWithOllama({
-    baseUrl: params.baseUrl,
-    model: params.model,
-    systemPrompt:
-      'You are the LocalGrowth OS Autonomous Operator. Help draft and plan operations accurately.',
-    userPrompt: params.prompt,
-  });
-
-  const heuristic = parseIntentFromNaturalLanguage(params.prompt);
-  let actionResult: AgentActionResult | undefined;
-
-  switch (heuristic.action) {
-    case 'BUILD_LANDING_PAGE':
-      actionResult = await executeBuildLandingPage(params.orgId, params.userId, heuristic.params as BuildLandingPageParams);
-      break;
-    case 'CREATE_APPOINTMENT':
-      actionResult = await executeCreateAppointment(params.orgId, params.userId, heuristic.params as CreateAppointmentParams);
-      break;
-    case 'CREATE_INVOICE':
-      actionResult = await executeCreateInvoice(params.orgId, params.userId, heuristic.params as CreateInvoiceParams);
-      break;
-    case 'CREATE_TASK':
-      actionResult = await executeCreateTask(params.orgId, params.userId, heuristic.params as CreateTaskParams);
-      break;
-    case 'CREATE_CONTACT':
-      actionResult = await executeCreateContact(params.orgId, params.userId, heuristic.params as CreateContactParams);
-      break;
-    case 'QUERY_PLATFORM':
-      actionResult = await executeQueryPlatform(params.orgId);
-      break;
-    default:
-      break;
-  }
-
-  return {
-    message: actionResult?.summary || (modelResult.ok ? modelResult.answer : heuristic.explanation),
-    actionResult,
-    reasoning: modelResult.ok ? modelResult.reasoning : '',
-    model: modelResult.ok ? modelResult.model : 'Autonomous Engine',
-    durationMs: Date.now() - startedAt,
   };
 }
 
@@ -1339,6 +946,7 @@ function tryParseStructuredJsonResponse(raw: string): {
 export async function runAiEmployeeTurn(params: {
   orgId: number;
   userId: number;
+  activeRole?: string;
   orgName: string;
   orgType: string;
   orgStatus: string;
@@ -1355,10 +963,10 @@ export async function runAiEmployeeTurn(params: {
   const modelName = params.model?.trim() || 'qwen3:4b';
 
   if (!canAccessModule(params.effectivePermissions, 'ai_assistant', 'write')) {
-    throw new Error('You do not have permission to run AI Employee actions in this workspace.');
+    throw new Error('Permission denied: you do not have permission to run AI Employee actions in this workspace.');
   }
 
-  // 1. Resolve or create multi-turn conversation strictly inside orgId
+  // 1. Resolve or create multi-turn conversation strictly inside orgId + ownership check
   let convId = params.conversationId ?? null;
   if (convId) {
     const [existingConv] = await db
@@ -1368,6 +976,15 @@ export async function runAiEmployeeTurn(params: {
       .limit(1);
     if (!existingConv) {
       throw new Error('Conversation not found in this workspace.');
+    }
+    if (
+      !canAccessAiConversation({
+        conversationUserId: existingConv.userId,
+        requesterUserId: params.userId,
+        activeRole: params.activeRole || '',
+      })
+    ) {
+      throw new Error('Permission denied: you do not have access to this private conversation.');
     }
   } else {
     const [createdConv] = await db
@@ -1823,10 +1440,15 @@ export async function handleApprovalDecision(params: {
   orgName: string;
   orgStatus: string;
   userId: number;
+  activeRole?: string;
   effectivePermissions: Record<ModuleKey, ModulePermissionLevel>;
   decision: 'approve' | 'reject';
   googleCalendarToken?: string | null;
 }) {
+  if (!canAccessModule(params.effectivePermissions, 'ai_assistant', 'write')) {
+    throw new Error('Permission denied: AI Assistant write access is required to process approvals.');
+  }
+
   const [exec] = await db
     .select()
     .from(aiToolExecutions)
@@ -1840,6 +1462,41 @@ export async function handleApprovalDecision(params: {
 
   if (!exec) {
     throw new Error('Approval request not found in this workspace.');
+  }
+
+  const [conv] = await db
+    .select({ id: aiConversations.id, userId: aiConversations.userId })
+    .from(aiConversations)
+    .where(
+      and(
+        eq(aiConversations.id, exec.conversationId),
+        eq(aiConversations.organizationId, params.orgId),
+      ),
+    )
+    .limit(1);
+
+  if (
+    !conv ||
+    !canAccessAiConversation({
+      conversationUserId: conv.userId,
+      requesterUserId: params.userId,
+      activeRole: params.activeRole || '',
+    })
+  ) {
+    throw new Error('Permission denied: you do not have access to approve or reject this conversation.');
+  }
+
+  const targetTool = AI_TOOLS_MAP.get(exec.toolName);
+  if (!targetTool) {
+    throw new Error(`Unknown tool "${exec.toolName}".`);
+  }
+  if (!canAccessModule(params.effectivePermissions, targetTool.requiredModule, targetTool.requiredLevel)) {
+    throw new Error(
+      `Permission denied: "${targetTool.requiredModule}" (${targetTool.requiredLevel}) is disabled or restricted for your role.`,
+    );
+  }
+  if (params.orgStatus !== 'ACTIVE' && targetTool.requiredLevel === 'write') {
+    throw new Error(`Permission denied: Workspace is ${params.orgStatus}; write actions are blocked.`);
   }
 
   if (exec.approvalStatus !== 'PENDING') {

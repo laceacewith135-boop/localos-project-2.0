@@ -34,6 +34,7 @@ export const organizations = pgTable('organizations', {
     .notNull()
     .default({}),
   brandColor: text('brand_color').notNull().default('#1d4ed8'),
+  customDomain: text('custom_domain').notNull().default(''),
   timezone: text('timezone').notNull().default('America/New_York'),
   suspendedAt: timestamp('suspended_at'),
   archivedAt: timestamp('archived_at'),
@@ -531,12 +532,33 @@ export const webhooks = pgTable('webhooks', {
   eventType: text('event_type').notNull().default('contact.created'),
   secretHash: text('secret_hash').notNull(),
   secretPrefix: text('secret_prefix').notNull(),
+  encryptedSecret: text('encrypted_secret').notNull().default(''),
   isActive: boolean('is_active').notNull().default(true),
   lastTriggeredAt: timestamp('last_triggered_at'),
   lastStatusCode: integer('last_status_code'),
   lastError: text('last_error').notNull().default(''),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
+
+export const webhookReceipts = pgTable(
+  'webhook_receipts',
+  {
+    id: serial('id').primaryKey(),
+    provider: text('provider').notNull(),
+    eventKey: text('event_key').notNull(),
+    organizationId: integer('organization_id').references(() => organizations.id, {
+      onDelete: 'cascade',
+    }),
+    webhookId: integer('webhook_id').references(() => webhooks.id, {
+      onDelete: 'cascade',
+    }),
+    receivedAt: timestamp('received_at').defaultNow().notNull(),
+    expiresAt: timestamp('expires_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('webhook_receipts_provider_event_idx').on(table.provider, table.eventKey),
+  ],
+);
 
 export const gbpProfiles = pgTable('gbp_profiles', {
   id: serial('id').primaryKey(),

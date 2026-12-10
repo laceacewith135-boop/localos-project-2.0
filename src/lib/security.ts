@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { isAgencyAdminRole } from './permissions.ts';
 
 export * from './permissions.ts';
 
@@ -27,19 +28,75 @@ export function hashToken(rawToken: string): string {
   return createHash('sha256').update(rawToken).digest('hex');
 }
 
-// Simple in-memory sliding-window rate limiter for auth endpoints
-const rateBuckets = new Map<string, { count: number; resetAt: number }>();
-
-export function checkRateLimit(key: string, maxRequests = 20, windowMs = 60_000): boolean {
-  const now = Date.now();
-  const current = rateBuckets.get(key);
-  if (!current || current.resetAt <= now) {
-    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+export function canAccessAiConversation(params: {
+  conversationUserId: number | null | undefined;
+  requesterUserId: number;
+  activeRole: string;
+}): boolean {
+  if (isAgencyAdminRole(params.activeRole)) {
     return true;
   }
-  if (current.count >= maxRequests) {
-    return false;
+  return params.conversationUserId != null && params.conversationUserId === params.requesterUserId;
+}
+
+// Bounded in-memory sliding-window rate limiter with TTL expiration cleanup
+export const MAX_RATE_BUCKETS = 10_000;
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+export function pruneExpiredRateLimits(now = Date.now()): number {
+  let removed = 0;
+  for (const [k, entry] of rateBuckets.entries()) {
+    if (entry.resetAt <= now) {
+      rateBuckets.delete(k);
+      removed += 1;
+    }
   }
-  current.count += 1;
+  return removed;
+}
+
+const cleanupInterval = setInterval(() => {
+  pruneExpiredRateLimits();
+}, 60_000);
+cleanupInterval.unref();
+
+export function getRateLimitStats(): { size: number; maxBuckets: number } {
+  return { size: rateBuckets.size, maxBuckets: MAX_RATE_BUCKETS };
+}
+
+export function resetRateLimitForTests(): void {
+  rateBuckets.clear();
+}
+
+export function checkRateLimit(
+  key: string,
+  maxRequests = 20,
+  windowMs = 60_000,
+  now = Date.now(),
+): boolean {
+  const current = rateBuckets.get(key);
+  if (current && current.resetAt > now) {
+    if (current.count >= maxRequests) {
+      return false;
+    }
+    // Refresh insertion position so active buckets stay newest
+    rateBuckets.delete(key);
+    rateBuckets.set(key, { count: current.count + 1, resetAt: current.resetAt });
+    return true;
+  }
+
+  if (current) {
+    rateBuckets.delete(key);
+  }
+
+  if (rateBuckets.size >= MAX_RATE_BUCKETS) {
+    pruneExpiredRateLimits(now);
+    while (rateBuckets.size >= MAX_RATE_BUCKETS) {
+      const oldestKey = rateBuckets.keys().next().value;
+      if (oldestKey === undefined) break;
+      rateBuckets.delete(oldestKey);
+    }
+  }
+
+  rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
   return true;
 }

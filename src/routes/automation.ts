@@ -1,21 +1,29 @@
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db/index.ts';
 import {
   contacts,
+  webhookReceipts,
   webhooks,
   workflowRuns,
   workflows,
   workflowSteps,
 } from '../db/schema.ts';
 import {
+  consumeWebhookReplayKey,
   dispatchOutgoingWebhook,
   executeSingleWorkflow,
   executeWorkflowsForEvent,
   validateWebhookTargetUrl,
+  verifySignedWebhookRequest,
 } from '../lib/automation.ts';
+import {
+  encryptSecret,
+  EncryptionKeyMissingError,
+  readSecretValue,
+} from '../lib/crypto.ts';
 import { checkRateLimit, generateOpaqueToken, hashToken } from '../lib/security.ts';
 import { logActivity } from '../lib/tenant.ts';
 import { verifyOrgContact } from '../lib/validation.ts';
@@ -87,7 +95,7 @@ const incomingPayloadSchema = z.object({
   notes: z.string().trim().max(2000).default(''),
 });
 
-// Public incoming webhook trigger endpoint authenticated by per-webhook secret
+// Public incoming webhook trigger endpoint authenticated by per-webhook secret or HMAC signature
 router.post('/incoming/:webhookId', async (req, res) => {
   const clientIp = req.ip || 'unknown';
   if (!checkRateLimit(`incoming-wh:${clientIp}`, 60, 60_000)) {
@@ -101,17 +109,28 @@ router.post('/incoming/:webhookId', async (req, res) => {
     return;
   }
 
+  const signatureHeader =
+    typeof req.headers['x-localgrowth-signature'] === 'string'
+      ? req.headers['x-localgrowth-signature'].trim()
+      : '';
+  const timestampHeader =
+    typeof req.headers['x-localgrowth-timestamp'] === 'string'
+      ? req.headers['x-localgrowth-timestamp'].trim()
+      : '';
   const rawHeaderSecret =
-    (typeof req.headers['x-webhook-secret'] === 'string' && req.headers['x-webhook-secret']) ||
+    (typeof req.headers['x-webhook-secret'] === 'string' && req.headers['x-webhook-secret'].trim()) ||
     (typeof req.headers['authorization'] === 'string' &&
     req.headers['authorization'].startsWith('Bearer ')
       ? req.headers['authorization'].slice(7).trim()
       : '');
 
-  if (!rawHeaderSecret) {
-    res.status(401).json({ error: 'Missing X-Webhook-Secret or Bearer token.' });
+  if (!signatureHeader && !rawHeaderSecret) {
+    res.status(401).json({ error: 'Missing X-LocalGrowth-Signature or X-Webhook-Secret.' });
     return;
   }
+
+  const rawBody =
+    (req as unknown as { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
 
   try {
     const [hook] = await db
@@ -125,11 +144,80 @@ router.post('/incoming/:webhookId', async (req, res) => {
       return;
     }
 
-    const incomingHash = Buffer.from(hashToken(rawHeaderSecret), 'hex');
-    const storedHash = Buffer.from(hook.secretHash, 'hex');
-    if (incomingHash.length !== storedHash.length || !timingSafeEqual(incomingHash, storedHash)) {
-      res.status(401).json({ error: 'Invalid webhook secret.' });
-      return;
+    if (signatureHeader) {
+      const decryptedSecret = hook.encryptedSecret ? readSecretValue(hook.encryptedSecret).value : '';
+      if (!decryptedSecret) {
+        res.status(401).json({ error: 'HMAC signing secret is not configured for this webhook.' });
+        return;
+      }
+      const sigCheck = verifySignedWebhookRequest({
+        rawBody,
+        timestampHeader,
+        signatureHeader,
+        secret: decryptedSecret,
+        maxSkewSeconds: 300,
+      });
+      if (!sigCheck.valid) {
+        res.status(401).json({ error: sigCheck.reason || 'Invalid webhook signature.' });
+        return;
+      }
+    } else {
+      if (timestampHeader) {
+        const tsNum = Number(timestampHeader);
+        const tsSeconds = timestampHeader.length >= 13 ? Math.floor(tsNum / 1000) : tsNum;
+        const nowSeconds = Math.floor(Date.now() / 1000);
+        if (!/^\d{10,13}$/.test(timestampHeader) || Math.abs(nowSeconds - tsSeconds) > 300) {
+          res.status(401).json({ error: 'Webhook timestamp outside acceptable replay window.' });
+          return;
+        }
+      }
+      const incomingHash = Buffer.from(hashToken(rawHeaderSecret), 'hex');
+      const storedHash = Buffer.from(hook.secretHash, 'hex');
+      if (incomingHash.length !== storedHash.length || !timingSafeEqual(incomingHash, storedHash)) {
+        res.status(401).json({ error: 'Invalid webhook secret.' });
+        return;
+      }
+    }
+
+    // Idempotency / replay deduplication
+    const explicitIdempotencyKey =
+      (typeof req.headers['x-localgrowth-delivery'] === 'string' &&
+        req.headers['x-localgrowth-delivery'].trim()) ||
+      (typeof req.headers['x-idempotency-key'] === 'string' &&
+        req.headers['x-idempotency-key'].trim()) ||
+      (typeof req.headers['x-webhook-id'] === 'string' &&
+        req.headers['x-webhook-id'].trim()) ||
+      '';
+
+    const replayEventKey = explicitIdempotencyKey
+      ? `wh:${hook.id}:${explicitIdempotencyKey}`
+      : signatureHeader && timestampHeader
+        ? `wh:${hook.id}:sig:${createHash('sha256').update(`${timestampHeader}:${signatureHeader}:${rawBody}`).digest('hex')}`
+        : '';
+
+    if (replayEventKey) {
+      if (!consumeWebhookReplayKey(replayEventKey, 300_000)) {
+        res.status(200).json({ ok: true, deduplicated: true });
+        return;
+      }
+      const [insertedReceipt] = await db
+        .insert(webhookReceipts)
+        .values({
+          provider: 'incoming_webhook',
+          eventKey: replayEventKey,
+          organizationId: hook.organizationId,
+          webhookId: hook.id,
+          expiresAt: new Date(Date.now() + 86_400_000),
+        })
+        .onConflictDoNothing({
+          target: [webhookReceipts.provider, webhookReceipts.eventKey],
+        })
+        .returning({ id: webhookReceipts.id });
+
+      if (!insertedReceipt) {
+        res.status(200).json({ ok: true, deduplicated: true });
+        return;
+      }
     }
 
     const parsed = incomingPayloadSchema.safeParse(req.body);
@@ -177,6 +265,10 @@ router.post('/incoming/:webhookId', async (req, res) => {
 
     res.status(201).json({ ok: true, contactId: createdContact.id });
   } catch (err) {
+    if (err instanceof EncryptionKeyMissingError) {
+      res.status(503).json({ error: 'Server encryption configuration missing.' });
+      return;
+    }
     console.error('Incoming webhook failed:', err);
     res.status(500).json({ error: 'Webhook processing failed.' });
   }
@@ -272,9 +364,14 @@ router.post(
     const orgId = req.activeOrg!.id;
     const data = parsed.data;
 
+    const trustedServerUrls = process.env['N8N_WEBHOOK_URL']?.trim()
+      ? [process.env['N8N_WEBHOOK_URL'].trim()]
+      : [];
     for (const step of data.steps) {
       if (step.stepType === 'CALL_WEBHOOK') {
-        const check = validateWebhookTargetUrl(String(step.config['url'] || ''));
+        const check = validateWebhookTargetUrl(String(step.config['url'] || ''), {
+          trustedServerUrls,
+        });
         if (!check.valid) {
           res.status(400).json({ error: check.error || 'Invalid webhook URL in step.' });
           return;
@@ -461,9 +558,14 @@ router.patch(
     const data = parsed.data;
 
     if (data.steps) {
+      const trustedServerUrls = process.env['N8N_WEBHOOK_URL']?.trim()
+        ? [process.env['N8N_WEBHOOK_URL'].trim()]
+        : [];
       for (const step of data.steps) {
         if (step.stepType === 'CALL_WEBHOOK') {
-          const check = validateWebhookTargetUrl(String(step.config['url'] || ''));
+          const check = validateWebhookTargetUrl(String(step.config['url'] || ''), {
+            trustedServerUrls,
+          });
           if (!check.valid) {
             res.status(400).json({ error: check.error || 'Invalid webhook URL in step.' });
             return;
@@ -602,9 +704,12 @@ router.post(
     }
 
     const data = parsed.data;
+    const trustedServerUrls = process.env['N8N_WEBHOOK_URL']?.trim()
+      ? [process.env['N8N_WEBHOOK_URL'].trim()]
+      : [];
     let normalizedUrl = '';
     if (data.direction === 'OUTGOING') {
-      const urlCheck = validateWebhookTargetUrl(data.url);
+      const urlCheck = validateWebhookTargetUrl(data.url, { trustedServerUrls });
       if (!urlCheck.valid) {
         res.status(400).json({ error: urlCheck.error || 'Invalid outgoing webhook URL.' });
         return;
@@ -617,6 +722,7 @@ router.post(
     const secretPrefix = rawSecret.slice(0, 12);
 
     try {
+      const encryptedSecret = encryptSecret(rawSecret);
       const [created] = await db
         .insert(webhooks)
         .values({
@@ -626,6 +732,7 @@ router.post(
           url: normalizedUrl,
           eventType: data.eventType,
           secretHash,
+          encryptedSecret,
           secretPrefix,
         })
         .returning({
@@ -653,6 +760,10 @@ router.post(
         oneTimeSecret: rawSecret,
       });
     } catch (err) {
+      if (err instanceof EncryptionKeyMissingError) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
       console.error('Create webhook failed:', err);
       res.status(500).json({ error: 'Could not create webhook.' });
     }
@@ -685,6 +796,10 @@ router.post(
         return;
       }
 
+      const signingSecret = hook.encryptedSecret ? readSecretValue(hook.encryptedSecret).value : '';
+      const trustedServerUrls = process.env['N8N_WEBHOOK_URL']?.trim()
+        ? [process.env['N8N_WEBHOOK_URL'].trim()]
+        : [];
       const result = await dispatchOutgoingWebhook({
         url: hook.url,
         eventType: 'webhook.test',
@@ -693,6 +808,8 @@ router.post(
           organizationId: orgId,
           message: 'Test ping from LocalGrowth OS',
         },
+        signingSecret: signingSecret || undefined,
+        trustedServerUrls,
       });
 
       await db
@@ -706,6 +823,10 @@ router.post(
 
       res.json(result);
     } catch (err) {
+      if (err instanceof EncryptionKeyMissingError) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
       console.error('Test webhook failed:', err);
       res.status(500).json({ error: 'Could not test webhook.' });
     }

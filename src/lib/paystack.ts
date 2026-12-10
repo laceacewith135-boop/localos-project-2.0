@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { readSecretValue } from './crypto.ts';
 
 export interface PaystackConfig {
   secretKey: string;
@@ -7,10 +8,11 @@ export interface PaystackConfig {
 }
 
 export function getConfiguredPaystackCredentials(orgConfig?: Record<string, any>): PaystackConfig {
-  const secretKey =
-    (orgConfig && typeof orgConfig['secretKey'] === 'string' && orgConfig['secretKey'].trim()) ||
-    process.env['PAYSTACK_SECRET_KEY']?.trim() ||
-    '';
+  const storedSecret =
+    orgConfig && typeof orgConfig['secretKey'] === 'string' && orgConfig['secretKey'].trim()
+      ? readSecretValue(orgConfig['secretKey']).value
+      : '';
+  const secretKey = storedSecret || process.env['PAYSTACK_SECRET_KEY']?.trim() || '';
   const publicKey =
     (orgConfig && typeof orgConfig['publicKey'] === 'string' && orgConfig['publicKey'].trim()) ||
     process.env['PAYSTACK_PUBLIC_KEY']?.trim() ||
@@ -30,10 +32,13 @@ export function verifyPaystackWebhookSignature(
 ): boolean {
   if (!signatureHeader || !secretKey) return false;
   try {
-    const hash = crypto.createHmac('sha512', secretKey).update(rawBody).digest('hex');
-    return crypto.timingSafeEqual(Buffer.from(hash), Buffer.from(signatureHeader));
-  } catch (err) {
-    console.error('Paystack signature verification error:', err);
+    const hash = crypto.createHmac('sha512', secretKey).update(rawBody).digest('hex').toLowerCase();
+    const provided = signatureHeader.trim().toLowerCase();
+    const expectedBuf = Buffer.from(hash, 'utf8');
+    const providedBuf = Buffer.from(provided, 'utf8');
+    if (expectedBuf.length !== providedBuf.length) return false;
+    return crypto.timingSafeEqual(expectedBuf, providedBuf);
+  } catch {
     return false;
   }
 }
@@ -64,6 +69,8 @@ export async function initializePaystackTransaction(params: {
       'Content-Type': 'application/json',
     },
     body: JSON.stringify(payload),
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
   });
 
   const data = await response.json();
@@ -96,6 +103,8 @@ export async function verifyPaystackTransaction(
       Authorization: `Bearer ${secretKey}`,
       'Content-Type': 'application/json',
     },
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000),
   });
 
   const data = await response.json();

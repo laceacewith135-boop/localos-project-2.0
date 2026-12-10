@@ -1,4 +1,4 @@
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, ne } from 'drizzle-orm';
 import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db/index.ts';
@@ -10,7 +10,14 @@ import {
   notifications,
   paymentTransactions,
   servicePackages,
+  webhookReceipts,
 } from '../db/schema.ts';
+import {
+  encryptSecret,
+  EncryptionKeyMissingError,
+  isEncryptedSecretValue,
+  isMaskedSecretPlaceholder,
+} from '../lib/crypto.ts';
 import {
   getConfiguredPaystackCredentials,
   initializePaystackTransaction,
@@ -93,19 +100,28 @@ async function getOrgPaystackCredentials(orgId: number) {
 // PUBLIC PAYSTACK WEBHOOK (Unauthenticated, verified via x-paystack-signature)
 // ---------------------------------------------------------------------------
 router.post('/paystack/webhook', async (req, res) => {
-  const signature = req.headers['x-paystack-signature'] as string | undefined;
-  const rawBody = JSON.stringify(req.body);
+  const signature =
+    typeof req.headers['x-paystack-signature'] === 'string'
+      ? req.headers['x-paystack-signature'].trim()
+      : '';
+  if (!signature) {
+    res.status(401).json({ error: 'Missing Paystack webhook signature.' });
+    return;
+  }
+
+  const rawBody =
+    (req as unknown as { rawBody?: string }).rawBody ?? JSON.stringify(req.body ?? {});
 
   const event = req.body;
-  if (!event || !event.event) {
+  if (!event || typeof event !== 'object' || !event.event) {
     res.status(400).json({ error: 'Invalid webhook payload.' });
     return;
   }
 
-  // Find organization by transaction reference metadata or lookup transaction
-  const reference = event.data?.reference;
+  // Find organization by transaction reference
+  const reference = typeof event.data?.reference === 'string' ? event.data.reference.trim() : '';
   if (!reference) {
-    res.status(200).json({ received: true });
+    res.status(400).json({ error: 'Missing transaction reference.' });
     return;
   }
 
@@ -117,69 +133,91 @@ router.post('/paystack/webhook', async (req, res) => {
       .limit(1);
 
     if (!tx) {
-      res.status(200).json({ received: true, note: 'Transaction not found locally.' });
+      res.status(404).json({ error: 'Transaction not found.' });
       return;
     }
 
     const creds = await getOrgPaystackCredentials(tx.organizationId);
-    if (signature && creds.secretKey) {
-      const isValid = verifyPaystackWebhookSignature(rawBody, signature, creds.secretKey);
-      if (!isValid) {
-        console.warn('Invalid Paystack webhook signature received.');
-        res.status(401).json({ error: 'Invalid webhook signature.' });
-        return;
-      }
+    if (!creds.secretKey) {
+      res.status(503).json({ error: 'Paystack webhook verification is not configured.' });
+      return;
     }
 
-    const eventType = event.event;
+    const isValid = verifyPaystackWebhookSignature(rawBody, signature, creds.secretKey);
+    if (!isValid) {
+      console.warn('Invalid Paystack webhook signature received.');
+      res.status(401).json({ error: 'Invalid webhook signature.' });
+      return;
+    }
+
+    // Idempotency deduplication per Paystack event key
+    const eventType = String(event.event);
+    const eventKey = `${eventType}:${reference}:${String(event.data?.id || '')}`;
+    const [insertedReceipt] = await db
+      .insert(webhookReceipts)
+      .values({
+        provider: 'paystack',
+        eventKey,
+        organizationId: tx.organizationId,
+        webhookId: null,
+        expiresAt: new Date(Date.now() + 7 * 86_400_000),
+      })
+      .onConflictDoNothing({
+        target: [webhookReceipts.provider, webhookReceipts.eventKey],
+      })
+      .returning({ id: webhookReceipts.id });
+
+    if (!insertedReceipt) {
+      res.status(200).json({ received: true, deduplicated: true });
+      return;
+    }
+
     if (eventType === 'charge.success') {
       const paidAmount = Number(event.data.amount);
       const paidCurrency = String(event.data.currency || 'USD').toUpperCase();
 
-      if (tx.status !== 'SUCCESS') {
-        // Update transaction status
+      // Atomic conditional transition prevents duplicate concurrent processing
+      const [transitioned] = await db
+        .update(paymentTransactions)
+        .set({
+          status: 'SUCCESS',
+          channel: event.data.channel || tx.channel,
+          customerEmail: event.data.customer?.email || tx.customerEmail,
+          updatedAt: new Date(),
+        })
+        .where(and(eq(paymentTransactions.id, tx.id), ne(paymentTransactions.status, 'SUCCESS')))
+        .returning();
+
+      if (transitioned && tx.invoiceId && paidAmount >= tx.amountCents) {
         await db
-          .update(paymentTransactions)
+          .update(invoices)
           .set({
-            status: 'SUCCESS',
-            channel: event.data.channel || tx.channel,
-            customerEmail: event.data.customer?.email || tx.customerEmail,
-            updatedAt: new Date(),
+            status: 'PAID',
+            paidAt: new Date(),
           })
-          .where(eq(paymentTransactions.id, tx.id));
+          .where(eq(invoices.id, tx.invoiceId));
 
-        // If amount and currency match or approximate, mark invoice PAID
-        if (tx.invoiceId && paidAmount >= tx.amountCents) {
-          await db
-            .update(invoices)
-            .set({
-              status: 'PAID',
-              paidAt: new Date(),
-            })
-            .where(eq(invoices.id, tx.invoiceId));
+        await db.insert(notifications).values({
+          organizationId: tx.organizationId,
+          title: 'Paystack Payment Successful',
+          body: `Received ${(paidAmount / 100).toFixed(2)} ${paidCurrency} via ${event.data.channel || 'card'} for invoice #${tx.invoiceId}`,
+          category: 'billing',
+        });
 
-          await db.insert(notifications).values({
-            organizationId: tx.organizationId,
-            title: `Paystack Payment Successful`,
-            body: `Received ${(paidAmount / 100).toFixed(2)} ${paidCurrency} via ${event.data.channel || 'card'} for invoice #${tx.invoiceId}`,
-            category: 'billing',
-          });
-
-          await logActivity({
-            organizationId: tx.organizationId,
-            userId: null,
-            action: 'payment.paystack_succeeded',
-            entityType: 'invoice',
-            entityId: String(tx.invoiceId),
-            summary: `Paystack charge succeeded for reference ${reference}`,
-          });
-        }
+        await logActivity({
+          organizationId: tx.organizationId,
+          userId: null,
+          action: 'payment.paystack_succeeded',
+          entityType: 'invoice',
+          entityId: String(tx.invoiceId),
+          summary: `Paystack charge succeeded for reference ${reference}`,
+        });
       }
     } else if (eventType === 'charge.failed') {
       await db
         .update(paymentTransactions)
         .set({ status: 'FAILED', updatedAt: new Date() })
-        .where(eq(paymentTransactions.id, tx.id));
+        .where(and(eq(paymentTransactions.id, tx.id), ne(paymentTransactions.status, 'SUCCESS')));
 
       await logActivity({
         organizationId: tx.organizationId,
@@ -193,6 +231,10 @@ router.post('/paystack/webhook', async (req, res) => {
 
     res.status(200).json({ received: true });
   } catch (err) {
+    if (err instanceof EncryptionKeyMissingError) {
+      res.status(503).json({ error: 'Server encryption configuration missing.' });
+      return;
+    }
     console.error('Paystack webhook processing failed:', err);
     res.status(500).json({ error: 'Webhook processing error.' });
   }
@@ -362,7 +404,14 @@ router.patch(
         .limit(1);
 
       const existingConfig = existing?.config ? (existing.config as Record<string, any>) : {};
-      const finalSecretKey = secretKey.trim() ? secretKey.trim() : existingConfig['secretKey'] || '';
+      const incomingSecret = secretKey.trim();
+      let finalSecretKey = '';
+      if (incomingSecret && !isMaskedSecretPlaceholder(incomingSecret)) {
+        finalSecretKey = encryptSecret(incomingSecret);
+      } else if (typeof existingConfig['secretKey'] === 'string' && existingConfig['secretKey'].trim()) {
+        const storedPrev = existingConfig['secretKey'].trim();
+        finalSecretKey = isEncryptedSecretValue(storedPrev) ? storedPrev : encryptSecret(storedPrev);
+      }
 
       const status = publicKey.trim() && finalSecretKey ? 'CONNECTED' : 'NOT_CONNECTED';
       const configObj = {
@@ -403,6 +452,10 @@ router.patch(
 
       res.json({ ok: true, status, testMode });
     } catch (err) {
+      if (err instanceof EncryptionKeyMissingError) {
+        res.status(500).json({ error: err.message });
+        return;
+      }
       console.error('Save Paystack settings failed:', err);
       res.status(500).json({ error: 'Could not save Paystack settings.' });
     }
@@ -440,6 +493,7 @@ router.post(
       const creds = await getOrgPaystackCredentials(orgId);
       if (!creds.secretKey) {
         res.status(400).json({ error: 'Paystack secret key is not configured. Please configure Paystack in Settings.' });
+        return;
       }
 
       let customerEmail = req.authUser!.email;

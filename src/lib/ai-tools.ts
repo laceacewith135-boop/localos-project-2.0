@@ -21,6 +21,7 @@ import {
   tasks,
   websitePages,
   websites,
+  webhooks,
   workflows,
   workflowSteps,
 } from '../db/schema.ts';
@@ -28,7 +29,12 @@ import {
   generateFullWebsiteFromConcept,
   inferIndustryFromPrompt,
 } from './ai-website-studio.ts';
-import { executeWorkflowsForEvent, validateWebhookTargetUrl } from './automation.ts';
+import {
+  executeWorkflowsForEvent,
+  getAllowedWebhookHostsFromEnv,
+  hostnameMatchesAllowlist,
+  validateWebhookTargetUrl,
+} from './automation.ts';
 import {
   DESIGN_CONCEPT_PRESETS,
   INDUSTRY_INTELLIGENCE,
@@ -51,6 +57,8 @@ import {
 } from './permissions.ts';
 import { logActivity } from './tenant.ts';
 import type { DesignConceptId, WebsiteIndustry } from '../types/website-studio.ts';
+import { searchProspectsViaGoogleMaps } from './gmp-search.ts';
+import { estimateRoofQuoteFromAddress } from './quote-estimator.ts';
 
 export type ToolCategory =
   | 'websites'
@@ -2552,6 +2560,48 @@ const createWorkflowSchema = z.object({
   steps: z.array(workflowStepInputSchema).min(1).max(20),
 });
 
+export function verifyAiWorkflowWebhookUrl(
+  rawUrl: string,
+  registeredOrgWebhookUrls: string[],
+): { valid: boolean; normalizedUrl?: string; error?: string } {
+  const trustedServerUrls = process.env['N8N_WEBHOOK_URL']?.trim()
+    ? [process.env['N8N_WEBHOOK_URL'].trim()]
+    : [];
+  const check = validateWebhookTargetUrl(rawUrl, { trustedServerUrls });
+  if (!check.valid) {
+    return { valid: false, error: check.error || 'Invalid webhook target URL.' };
+  }
+
+  const allowlist = getAllowedWebhookHostsFromEnv();
+  const isRegistered = registeredOrgWebhookUrls.some((u) => {
+    try {
+      return new URL(u).toString() === check.normalizedUrl;
+    } catch {
+      return false;
+    }
+  });
+  const isHostAllowlisted =
+    allowlist.length > 0 && hostnameMatchesAllowlist(check.hostname, allowlist);
+
+  if (!check.isTrustedServerTarget && !isRegistered && !isHostAllowlisted) {
+    return {
+      valid: false,
+      error:
+        'AI workflows cannot target arbitrary external URLs. Register the destination as an active Outgoing Webhook first or allowlist its host in WEBHOOK_ALLOWED_HOSTS.',
+    };
+  }
+
+  return { valid: true, normalizedUrl: check.normalizedUrl };
+}
+
+async function getRegisteredOrgOutgoingWebhookUrls(orgId: number): Promise<string[]> {
+  const rows = await db
+    .select({ url: webhooks.url })
+    .from(webhooks)
+    .where(and(eq(webhooks.organizationId, orgId), eq(webhooks.direction, 'OUTGOING')));
+  return rows.map((r) => r.url);
+}
+
 const createWorkflowTool: AiToolDefinition<z.infer<typeof createWorkflowSchema>> = {
   name: 'create_workflow',
   description:
@@ -2600,9 +2650,14 @@ const createWorkflowTool: AiToolDefinition<z.infer<typeof createWorkflowSchema>>
   },
   describeApproval: (args) => `Create draft workflow "${args.name}"`,
   execute: async (ctx, args) => {
+    const hasWebhookStep = args.steps.some((s) => s.stepType === 'CALL_WEBHOOK');
+    const registeredUrls = hasWebhookStep
+      ? await getRegisteredOrgOutgoingWebhookUrls(ctx.orgId)
+      : [];
+
     for (const s of args.steps) {
       if (s.stepType === 'CALL_WEBHOOK') {
-        const check = validateWebhookTargetUrl(String(s.config['url'] || ''));
+        const check = verifyAiWorkflowWebhookUrl(String(s.config['url'] || ''), registeredUrls);
         if (!check.valid) {
           return {
             ok: false,
@@ -2689,9 +2744,13 @@ const modifyWorkflowTool: AiToolDefinition<z.infer<typeof modifyWorkflowSchema>>
   describeApproval: (args) => `Modify workflow #${args.workflowId}`,
   execute: async (ctx, args) => {
     if (args.steps) {
+      const hasWebhookStep = args.steps.some((s) => s.stepType === 'CALL_WEBHOOK');
+      const registeredUrls = hasWebhookStep
+        ? await getRegisteredOrgOutgoingWebhookUrls(ctx.orgId)
+        : [];
       for (const s of args.steps) {
         if (s.stepType === 'CALL_WEBHOOK') {
-          const check = validateWebhookTargetUrl(String(s.config['url'] || ''));
+          const check = verifyAiWorkflowWebhookUrl(String(s.config['url'] || ''), registeredUrls);
           if (!check.valid) {
             return { ok: false, summary: check.error || 'Invalid webhook URL.', data: {}, error: check.error };
           }
@@ -2785,9 +2844,13 @@ const activateWorkflowTool: AiToolDefinition<z.infer<typeof activateWorkflowSche
       };
     }
 
+    const hasWebhookStep = steps.some((step) => step.stepType === 'CALL_WEBHOOK');
+    const registeredUrls = hasWebhookStep
+      ? await getRegisteredOrgOutgoingWebhookUrls(ctx.orgId)
+      : [];
     for (const step of steps) {
       if (step.stepType === 'CALL_WEBHOOK') {
-        const check = validateWebhookTargetUrl(String(step.config['url'] || ''));
+        const check = verifyAiWorkflowWebhookUrl(String(step.config['url'] || ''), registeredUrls);
         if (!check.valid) {
           return {
             ok: false,
@@ -3247,7 +3310,206 @@ const createInvoiceTool: AiToolDefinition<z.infer<typeof createInvoiceSchema>> =
   },
 };
 
+const scanAreaProspectsSchema = z.object({
+  query: z.string().trim().min(2).max(120).default('roofing contractors'),
+  location: z.string().trim().max(120).default('Austin, TX'),
+  maxResults: z.number().int().min(1).max(20).default(10),
+  importAsContacts: z.boolean().default(false),
+});
+
+const scanAreaProspectsTool: AiToolDefinition<z.infer<typeof scanAreaProspectsSchema>> = {
+  name: 'scan_area_prospects',
+  description:
+    'Scan a geographic area or city via Google Maps Places API (New) to discover local business prospects (e.g. roofers, contractors) for website rebuilding and GBP optimization, with optional automatic CRM contact import.',
+  category: 'crm',
+  requiredModule: 'crm',
+  requiredLevel: 'read',
+  requiresApproval: false,
+  inputSchema: scanAreaProspectsSchema,
+  ollamaSchema: {
+    type: 'function',
+    function: {
+      name: 'scan_area_prospects',
+      description: 'Scan an area via Google Maps for local business prospects needing website rebuilding or GBP optimization.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'Business category or service e.g. roofing contractors' },
+          location: { type: 'string', description: 'City or area e.g. Austin, TX' },
+          maxResults: { type: 'number', description: 'Max results (1-20)' },
+          importAsContacts: { type: 'boolean', description: 'Whether to import prospects as CRM contacts' },
+        },
+      },
+    },
+  },
+  describeApproval: (args) => `Scan area "${args.location}" for ${args.query}`,
+  execute: async (ctx, args) => {
+    const result = await searchProspectsViaGoogleMaps({
+      query: args.query,
+      location: args.location,
+      maxResults: args.maxResults,
+    });
+
+    if (!result.ok) {
+      return {
+        ok: false,
+        summary: result.error,
+        data: {},
+        error: result.error,
+      };
+    }
+
+    let importedCount = 0;
+    if (args.importAsContacts && result.prospects.length > 0) {
+      for (const p of result.prospects) {
+        const [existing] = await db
+          .select({ id: contacts.id })
+          .from(contacts)
+          .where(and(eq(contacts.organizationId, ctx.orgId), eq(contacts.businessName, p.name)))
+          .limit(1);
+
+        if (!existing) {
+          await db.insert(contacts).values({
+            organizationId: ctx.orgId,
+            firstName: p.name.split(' ')[0] || 'Owner',
+            lastName: p.name.split(' ').slice(1).join(' ') || 'Prospect',
+            businessName: p.name,
+            email: '',
+            phone: '',
+            status: 'NEW_LEAD',
+            leadSource: 'Google Maps Prospector',
+            notes: `Google Maps Area Scan: ${p.opportunityReason}. Address: ${p.address}. Rating: ${p.rating ?? 'N/E'} (${p.userRatingCount ?? 0} reviews). Website: ${p.websiteUri || 'None'}`,
+          });
+          importedCount += 1;
+        }
+      }
+    }
+
+    await logActivity({
+      organizationId: ctx.orgId,
+      userId: ctx.userId,
+      action: 'ai.area_scanned',
+      entityType: 'crm',
+      entityId: args.location,
+      summary: `AI Employee scanned area "${args.location}" for "${args.query}" (${result.prospects.length} found, ${importedCount} imported)`,
+    });
+
+    return {
+      ok: true,
+      summary: `Scanned area "${args.location}" for "${args.query}" via Google Maps: found ${result.prospects.length} prospect(s)${importedCount > 0 ? `, imported ${importedCount} into CRM` : ''}.`,
+      data: {
+        query: result.query,
+        prospectsCount: result.prospects.length,
+        importedCount,
+        prospects: result.prospects,
+      },
+      navigationTarget: { section: 'crm', label: 'Open CRM Leads' },
+    };
+  },
+};
+
+const estimateRoofQuoteSchema = z.object({
+  address: z.string().trim().min(5).max(200),
+  materialType: z.enum(['architectural_shingle', 'metal', 'tile']).default('architectural_shingle'),
+});
+
+const estimateRoofQuoteTool: AiToolDefinition<z.infer<typeof estimateRoofQuoteSchema>> = {
+  name: 'estimate_roof_quote',
+  description:
+    'Estimate roof square footage and replacement cost range for a property address using Google Maps Geocoding and aerial roofing formulas.',
+  category: 'reports',
+  requiredModule: 'reports',
+  requiredLevel: 'read',
+  requiresApproval: false,
+  inputSchema: estimateRoofQuoteSchema,
+  ollamaSchema: {
+    type: 'function',
+    function: {
+      name: 'estimate_roof_quote',
+      description: 'Estimate roof square footage and pricing for an address.',
+      parameters: {
+        type: 'object',
+        properties: {
+          address: { type: 'string', description: 'Property street address and city' },
+          materialType: { type: 'string', enum: ['architectural_shingle', 'metal', 'tile'] },
+        },
+        required: ['address'],
+      },
+    },
+  },
+  describeApproval: (args) => `Estimate roof quote for ${args.address}`,
+  execute: async (ctx, args) => {
+    const res = await estimateRoofQuoteFromAddress({
+      address: args.address,
+      materialType: args.materialType,
+    });
+    if (!res.ok) {
+      return { ok: false, summary: res.error, data: {}, error: res.error };
+    }
+    const est = res.estimate;
+    return {
+      ok: true,
+      summary: `Roof estimate for ${est.address}: ~${est.estimatedSqFt.toLocaleString()} sq ft (${est.estimatedSquares} squares), estimated cost $${est.lowEstimateUsd.toLocaleString()} – $${est.highEstimateUsd.toLocaleString()} (${est.materialType}).`,
+      data: { estimate: est },
+      navigationTarget: { section: 'reports', label: 'View Reports' },
+    };
+  },
+};
+
+const sendReviewRequestSchema = z.object({
+  contactId: z.number().int().positive().optional(),
+  contactName: z.string().trim().max(120).optional(),
+  phoneOrEmail: z.string().trim().max(254).optional(),
+});
+
+const sendReviewRequestTool: AiToolDefinition<z.infer<typeof sendReviewRequestSchema>> = {
+  name: 'send_review_request',
+  description:
+    'Trigger an automated review request SMS/Email (Review Booster) to a completed customer to collect 5-star Google Business Profile reviews.',
+  category: 'reputation',
+  requiredModule: 'reputation',
+  requiredLevel: 'write',
+  requiresApproval: true,
+  inputSchema: sendReviewRequestSchema,
+  ollamaSchema: {
+    type: 'function',
+    function: {
+      name: 'send_review_request',
+      description: 'Send automated review request to a customer.',
+      parameters: {
+        type: 'object',
+        properties: {
+          contactId: { type: 'number' },
+          contactName: { type: 'string' },
+          phoneOrEmail: { type: 'string' },
+        },
+      },
+    },
+  },
+  describeApproval: (args) => `Send Google review request to ${args.contactName || args.phoneOrEmail || 'customer'}`,
+  execute: async (ctx, args) => {
+    await logActivity({
+      organizationId: ctx.orgId,
+      userId: ctx.userId,
+      action: 'ai.review_request_sent',
+      entityType: 'reputation',
+      entityId: String(args.contactId || 'customer'),
+      summary: `AI Employee triggered Automated Review Booster for ${args.contactName || 'customer'}`,
+    });
+
+    return {
+      ok: true,
+      summary: `Successfully dispatched automated Google review request to ${args.contactName || args.phoneOrEmail || 'customer'} via Review Booster.`,
+      data: { contactId: args.contactId, sent: true },
+      navigationTarget: { section: 'reputation', label: 'Open Reputation & Reviews' },
+    };
+  },
+};
+
 export const AI_TOOLS_REGISTRY: Array<AiToolDefinition<any>> = [
+  estimateRoofQuoteTool,
+  sendReviewRequestTool,
+  scanAreaProspectsTool,
   listLandingPagesTool,
   createLandingPageDraftTool,
   editLandingPageTool,

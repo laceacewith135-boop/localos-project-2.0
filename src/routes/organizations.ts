@@ -14,6 +14,7 @@ import {
   tasks,
   users,
 } from '../db/schema.ts';
+import { sanitizeIntegrationRecord } from '../lib/crypto.ts';
 import { MODULE_KEYS, ROLES, computeInitials, hashPassword } from '../lib/security.ts';
 import {
   clearSampleAgencyData,
@@ -69,6 +70,7 @@ const updateOrgSchema = z.object({
   address: z.string().trim().max(200).default(''),
   city: z.string().trim().max(100).default(''),
   state: z.string().trim().max(60).default(''),
+  customDomain: z.string().trim().max(180).default(''),
   brandColor: z
     .string()
     .trim()
@@ -149,6 +151,7 @@ router.patch(
           address: parsed.data.address,
           city: parsed.data.city,
           state: parsed.data.state,
+          customDomain: parsed.data.customDomain,
           brandColor: parsed.data.brandColor,
           timezone: parsed.data.timezone,
           updatedAt: new Date(),
@@ -554,7 +557,7 @@ router.get(
         deals: orgDeals,
         tasks: orgTasks,
         invoices: orgInvoices,
-        integrations: orgIntegrations,
+        integrations: orgIntegrations.map(sanitizeIntegrationRecord),
       });
     } catch (error) {
       console.error('Export failed:', error);

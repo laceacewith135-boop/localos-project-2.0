@@ -67,11 +67,12 @@ export async function validateOllamaBaseUrl(
     return { ok: false, error: 'Credentials must not be embedded in the Ollama URL.' };
   }
 
-  const host = parsed.hostname.toLowerCase();
+  const rawHost = parsed.hostname.replace(/\.+$/, '').toLowerCase();
+  const host = rawHost.startsWith('[') && rawHost.endsWith(']') ? rawHost.slice(1, -1) : rawHost;
   const effectivePort = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
 
   // Local self-hosted Ollama on Windows/Linux runs on localhost:11434 or 127.0.0.1:11434
-  if (LOCAL_OLLAMA_HOSTS.has(host)) {
+  if (LOCAL_OLLAMA_HOSTS.has(host) || LOCAL_OLLAMA_HOSTS.has(rawHost)) {
     if (effectivePort !== '11434') {
       return {
         ok: false,
@@ -81,8 +82,16 @@ export async function validateOllamaBaseUrl(
     return { ok: true, baseUrl: `${parsed.protocol}//${parsed.host}` };
   }
 
-  if (host === 'metadata.google.internal' || host === 'metadata.goog') {
-    return { ok: false, error: 'Blocked metadata endpoint.' };
+  if (
+    host === 'metadata.google.internal' ||
+    host === 'metadata.goog' ||
+    host === 'metadata' ||
+    host.endsWith('.internal') ||
+    host.endsWith('.local') ||
+    host.endsWith('.localhost') ||
+    host.endsWith('.arpa')
+  ) {
+    return { ok: false, error: 'Blocked internal or metadata endpoint.' };
   }
 
   if (!allowServerEnvHttp && parsed.protocol !== 'https:') {

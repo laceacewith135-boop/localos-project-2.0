@@ -3,12 +3,28 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { db } from '../db/index.ts';
 import { integrations } from '../db/schema.ts';
+import { validateWebhookTargetUrl } from '../lib/automation.ts';
+import {
+  EncryptionKeyMissingError,
+  isMaskedSecretPlaceholder,
+  mergeIntegrationConfig,
+  readSecretValue,
+  redactIntegrationConfig,
+  sanitizeIntegrationRecord,
+} from '../lib/crypto.ts';
 import {
   checkOllamaStatus,
   getConfiguredOllamaBaseUrl,
   sanitizeOllamaModelName,
   validateOllamaBaseUrl,
 } from '../lib/ollama.ts';
+import {
+  checkN8nStatus,
+  getConfiguredN8nBaseUrl,
+  getN8nWorkflowDetails,
+  listN8nWorkflows,
+  validateN8nBaseUrl,
+} from '../lib/n8n.ts';
 import { logActivity } from '../lib/tenant.ts';
 import {
   type AuthRequest,
@@ -25,66 +41,208 @@ const updateIntegrationSchema = z.object({
   action: z.enum(['save', 'disconnect', 'verify']).default('save'),
 });
 
+async function getN8nConfigForOrg(orgId: number) {
+  const [record] = await db
+    .select()
+    .from(integrations)
+    .where(and(eq(integrations.organizationId, orgId), eq(integrations.providerKey, 'n8n')))
+    .limit(1);
+
+  const config = record?.config && typeof record.config === 'object' ? record.config : {};
+  const endpoint =
+    (typeof config['endpoint'] === 'string' && config['endpoint'].trim()) ||
+    (typeof config['url'] === 'string' && config['url'].trim()) ||
+    process.env['N8N_BASE_URL']?.trim() ||
+    'http://127.0.0.1:5678';
+
+  const rawApiKeyStored = config['apiKey'] || config['n8nApiKey'];
+  const { value: apiKey } = readSecretValue(rawApiKeyStored);
+  const effectiveApiKey = apiKey || process.env['N8N_API_KEY']?.trim() || '';
+
+  return { endpoint, apiKey: effectiveApiKey, status: record?.status || 'NOT_CONNECTED' };
+}
+
+router.get(
+  '/n8n/status',
+  requireAuth,
+  requireOrganization,
+  requireModuleAccess('settings', 'read'),
+  async (req: AuthRequest, res) => {
+    try {
+      const { endpoint, apiKey } = await getN8nConfigForOrg(req.activeOrg!.id);
+      const statusResult = await checkN8nStatus(endpoint, apiKey);
+      res.json(statusResult);
+    } catch (error) {
+      console.error('Failed to check n8n status:', error);
+      res.status(500).json({ error: 'Failed to check n8n status.' });
+    }
+  },
+);
+
+router.post(
+  '/n8n/test',
+  requireAuth,
+  requireOrganization,
+  requireRole([
+    'OWNER',
+    'AGENCY_OWNER',
+    'ADMIN',
+    'AGENCY_ADMIN',
+    'ACCOUNT_OWNER',
+    'ACCOUNT_ADMIN',
+    'MANAGER',
+  ]),
+  requireModuleAccess('settings', 'write'),
+  async (req: AuthRequest, res) => {
+    try {
+      const body = req.body || {};
+      const endpoint =
+        typeof body.endpoint === 'string' && body.endpoint.trim() ? body.endpoint.trim() : undefined;
+      const apiKey =
+        typeof body.apiKey === 'string' && body.apiKey.trim() ? body.apiKey.trim() : undefined;
+
+      const stored = await getN8nConfigForOrg(req.activeOrg!.id);
+      const targetEndpoint = endpoint || stored.endpoint;
+      const targetApiKey =
+        apiKey && !isMaskedSecretPlaceholder(apiKey) ? apiKey : stored.apiKey;
+
+      const statusResult = await checkN8nStatus(targetEndpoint, targetApiKey);
+      res.json(statusResult);
+    } catch (error) {
+      console.error('Failed to test n8n connection:', error);
+      res.status(500).json({ error: 'Failed to test n8n connection.' });
+    }
+  },
+);
+
+router.get(
+  '/n8n/workflows',
+  requireAuth,
+  requireOrganization,
+  requireModuleAccess('settings', 'read'),
+  async (req: AuthRequest, res) => {
+    try {
+      const { endpoint, apiKey } = await getN8nConfigForOrg(req.activeOrg!.id);
+      const result = await listN8nWorkflows(endpoint, apiKey);
+      if (!result.ok) {
+        res.status(400).json({ error: result.error });
+        return;
+      }
+      res.json({ workflows: result.workflows });
+    } catch (error) {
+      console.error('Failed to list n8n workflows:', error);
+      res.status(500).json({ error: 'Failed to list n8n workflows.' });
+    }
+  },
+);
+
+router.get(
+  '/n8n/workflows/:workflowId',
+  requireAuth,
+  requireOrganization,
+  requireModuleAccess('settings', 'read'),
+  async (req: AuthRequest, res) => {
+    try {
+      const workflowId = String(req.params['workflowId'] || '');
+      const { endpoint, apiKey } = await getN8nConfigForOrg(req.activeOrg!.id);
+      const result = await getN8nWorkflowDetails(workflowId, endpoint, apiKey);
+      if (!result.ok) {
+        res.status(404).json({ error: result.error });
+        return;
+      }
+      res.json({ workflow: result.workflow });
+    } catch (error) {
+      console.error('Failed to get n8n workflow details:', error);
+      res.status(500).json({ error: 'Failed to get n8n workflow details.' });
+    }
+  },
+);
+
 router.get(
   '/',
   requireAuth,
   requireOrganization,
   requireModuleAccess('settings', 'read'),
   async (req: AuthRequest, res) => {
-  try {
-    const items = await db
-      .select()
-      .from(integrations)
-      .where(eq(integrations.organizationId, req.activeOrg!.id))
-      .orderBy(integrations.id);
+    try {
+      const items = await db
+        .select()
+        .from(integrations)
+        .where(eq(integrations.organizationId, req.activeOrg!.id))
+        .orderBy(integrations.id);
 
-    // Hydrate Ollama ai_assistant live reachability check if configured
-    const hydrated = await Promise.all(
-      items.map(async (item) => {
-        if (item.providerKey === 'ai_assistant') {
-          const customEndpoint =
-            typeof item.config['endpoint'] === 'string' ? item.config['endpoint'] : undefined;
-          const ollamaStatus = await checkOllamaStatus(customEndpoint || getConfiguredOllamaBaseUrl());
-          const selectedModel =
-            typeof item.config['model'] === 'string' && item.config['model'].trim()
-              ? item.config['model'].trim()
-              : ollamaStatus.defaultModel;
-          return {
-            ...item,
-            displayName: `Ollama Local AI (${selectedModel})`,
-            selectedModel,
-            defaultModel: ollamaStatus.defaultModel,
-            status: ollamaStatus.reachable && ollamaStatus.modelReady ? 'CONNECTED' : 'NOT_CONNECTED',
-            lastError: ollamaStatus.error,
-          };
-        }
-        if (item.providerKey === 'google_ads') {
-          const hasDeveloperToken = Boolean(process.env['GOOGLE_ADS_DEVELOPER_TOKEN']?.trim());
-          const hasOAuthEmail = Boolean(
-            typeof item.config['connectedEmail'] === 'string' && item.config['connectedEmail'].trim(),
-          );
-          return {
-            ...item,
-            status:
-              hasOAuthEmail && hasDeveloperToken
-                ? 'CONNECTED'
-                : 'NEEDS_AUTH',
-            config: {
-              ...item.config,
-              hasDeveloperToken,
-            },
-          };
-        }
-        return item;
-      }),
-    );
+      // Hydrate Ollama and n8n live reachability checks and redact all secrets
+      const hydrated = await Promise.all(
+        items.map(async (item) => {
+          const sanitized = sanitizeIntegrationRecord(item);
+          if (item.providerKey === 'ai_assistant') {
+            const customEndpoint =
+              typeof item.config['endpoint'] === 'string' ? item.config['endpoint'] : undefined;
+            const ollamaStatus = await checkOllamaStatus(customEndpoint || getConfiguredOllamaBaseUrl());
+            const selectedModel =
+              typeof item.config['model'] === 'string' && item.config['model'].trim()
+                ? item.config['model'].trim()
+                : ollamaStatus.defaultModel;
+            return {
+              ...sanitized,
+              displayName: `Ollama Local AI (${selectedModel})`,
+              selectedModel,
+              defaultModel: ollamaStatus.defaultModel,
+              status: ollamaStatus.reachable && ollamaStatus.modelReady ? 'CONNECTED' : 'NOT_CONNECTED',
+              lastError: ollamaStatus.error,
+            };
+          }
+          if (item.providerKey === 'n8n') {
+            const endpoint =
+              (typeof item.config['endpoint'] === 'string' && item.config['endpoint'].trim()) ||
+              (typeof item.config['url'] === 'string' && item.config['url'].trim()) ||
+              process.env['N8N_BASE_URL']?.trim() ||
+              'http://127.0.0.1:5678';
+            const rawApiKeyStored = item.config['apiKey'] || item.config['n8nApiKey'];
+            const { value: apiKey } = readSecretValue(rawApiKeyStored);
+            const effectiveApiKey = apiKey || process.env['N8N_API_KEY']?.trim() || '';
 
-    res.json({ integrations: hydrated });
-  } catch (error) {
-    console.error('Failed to list integrations:', error);
-    res.status(500).json({ error: 'Failed to load integration settings.' });
-  }
-});
+            const n8nStatus = await checkN8nStatus(endpoint, effectiveApiKey);
+            return {
+              ...sanitized,
+              displayName: 'n8n Community Edition',
+              status: n8nStatus.reachable ? 'CONNECTED' : effectiveApiKey ? 'ERROR' : 'NEEDS_AUTH',
+              lastError: n8nStatus.error,
+              config: {
+                ...sanitized.config,
+                endpoint,
+                hasApiKey: Boolean(effectiveApiKey),
+              },
+            };
+          }
+          if (item.providerKey === 'google_ads') {
+            const hasDeveloperToken = Boolean(process.env['GOOGLE_ADS_DEVELOPER_TOKEN']?.trim());
+            const hasOAuthEmail = Boolean(
+              typeof item.config['connectedEmail'] === 'string' && item.config['connectedEmail'].trim(),
+            );
+            return {
+              ...sanitized,
+              status:
+                hasOAuthEmail && hasDeveloperToken
+                  ? 'CONNECTED'
+                  : 'NEEDS_AUTH',
+              config: {
+                ...sanitized.config,
+                hasDeveloperToken,
+              },
+            };
+          }
+          return sanitized;
+        }),
+      );
+
+      res.json({ integrations: hydrated });
+    } catch (error) {
+      console.error('Failed to list integrations:', error);
+      res.status(500).json({ error: 'Failed to load integration settings.' });
+    }
+  },
+);
 
 router.patch(
   '/:providerKey',
@@ -176,12 +334,49 @@ router.patch(
         nextStatus = ollamaStatus.reachable && ollamaStatus.modelReady ? 'CONNECTED' : 'ERROR';
         nextError = ollamaStatus.error;
         nextDisplayName = `Ollama Local AI (${safeModel})`;
-        nextConfig = {
-          ...(existing[0].config || {}),
+        nextConfig = mergeIntegrationConfig(existing[0].config, {
           ...parsed.data.config,
           ...(normalizedEndpoint ? { endpoint: normalizedEndpoint } : {}),
           model: safeModel,
-        };
+        });
+      } else if (providerKey === 'n8n') {
+        const rawEndpoint =
+          typeof parsed.data.config['endpoint'] === 'string'
+            ? parsed.data.config['endpoint'].trim()
+            : typeof parsed.data.config['url'] === 'string'
+              ? parsed.data.config['url'].trim()
+              : '';
+
+        let normalizedEndpoint = '';
+        if (rawEndpoint) {
+          const serverEnvUrl = process.env['N8N_BASE_URL']?.trim();
+          const validation = await validateN8nBaseUrl(
+            rawEndpoint,
+            Boolean(serverEnvUrl && rawEndpoint.replace(/\/+$/, '') === serverEnvUrl.replace(/\/+$/, '')),
+          );
+          if (!validation.ok) {
+            res.status(400).json({ error: validation.error });
+            return;
+          }
+          normalizedEndpoint = validation.baseUrl;
+        } else {
+          normalizedEndpoint = getConfiguredN8nBaseUrl();
+        }
+
+        const merged = mergeIntegrationConfig(existing[0].config, {
+          ...parsed.data.config,
+          endpoint: normalizedEndpoint,
+        });
+
+        const tempApiKeyVal = merged['apiKey'] || merged['n8nApiKey'];
+        const { value: resolvedApiKey } = readSecretValue(tempApiKeyVal);
+        const effectiveApiKey = resolvedApiKey || process.env['N8N_API_KEY']?.trim() || '';
+
+        const n8nStatus = await checkN8nStatus(normalizedEndpoint, effectiveApiKey);
+        nextStatus = n8nStatus.reachable ? 'CONNECTED' : effectiveApiKey ? 'ERROR' : 'NEEDS_AUTH';
+        nextError = n8nStatus.error;
+        nextConfig = merged;
+        nextDisplayName = 'n8n Community Edition';
       } else if (providerKey === 'google_calendar') {
         if (parsed.data.action === 'verify') {
           const connectedEmail =
@@ -264,9 +459,24 @@ router.patch(
           const sanitizedManualConfig: Record<string, string | boolean> = { ...parsed.data.config };
           delete sanitizedManualConfig['authType'];
           delete sanitizedManualConfig['connectedEmail'];
-          nextConfig = sanitizedManualConfig;
-          const hasPrimaryField = Object.values(sanitizedManualConfig).some(
-            (val) => typeof val === 'string' && val.trim().length > 0,
+
+          const rawSmtpEndpoint =
+            typeof sanitizedManualConfig['endpoint'] === 'string'
+              ? sanitizedManualConfig['endpoint'].trim()
+              : '';
+          if (rawSmtpEndpoint && /^https?:\/\//i.test(rawSmtpEndpoint)) {
+            const urlCheck = validateWebhookTargetUrl(rawSmtpEndpoint);
+            if (!urlCheck.valid) {
+              res.status(400).json({ error: urlCheck.error || 'Blocked SMTP endpoint URL.' });
+              return;
+            }
+            sanitizedManualConfig['endpoint'] = urlCheck.normalizedUrl;
+          }
+
+          nextConfig = mergeIntegrationConfig(existing[0].config, sanitizedManualConfig);
+          const safePreview = redactIntegrationConfig(nextConfig);
+          const hasPrimaryField = Object.values(safePreview).some(
+            (val) => (typeof val === 'string' && val.trim().length > 0) || val === true,
           );
           nextStatus = hasPrimaryField ? 'NEEDS_AUTH' : 'NOT_CONNECTED';
           nextError = hasPrimaryField
@@ -275,14 +485,45 @@ router.patch(
         }
       } else if (providerKey === 'stripe') {
         const hasStripeEnv = Boolean(process.env['STRIPE_SECRET_KEY']);
+        nextConfig = mergeIntegrationConfig(existing[0].config, {});
         nextStatus = hasStripeEnv ? 'CONNECTED' : 'NOT_CONNECTED';
         nextError = hasStripeEnv
           ? ''
           : 'Configure STRIPE_SECRET_KEY in server environment variables to enable live billing.';
       } else {
-        // Local config saved (e.g., Mailpit host/port, n8n URL) — never claim live CONNECTED without verification
-        const hasPrimaryField = Object.values(parsed.data.config).some(
-          (val) => typeof val === 'string' && val.trim().length > 0,
+        // Validate any configurable endpoint/URL against SSRF rules
+        const candidateUrl =
+          typeof parsed.data.config['endpoint'] === 'string' && parsed.data.config['endpoint'].trim()
+            ? parsed.data.config['endpoint'].trim()
+            : typeof parsed.data.config['url'] === 'string' && parsed.data.config['url'].trim()
+              ? parsed.data.config['url'].trim()
+              : '';
+
+        if (candidateUrl) {
+          const trustedServerUrls: string[] = [];
+          if (providerKey === 'n8n') {
+            if (process.env['N8N_WEBHOOK_URL']?.trim()) {
+              trustedServerUrls.push(process.env['N8N_WEBHOOK_URL'].trim());
+            }
+            if (process.env['N8N_BASE_URL']?.trim()) {
+              trustedServerUrls.push(process.env['N8N_BASE_URL'].trim());
+            }
+          } else if (providerKey === 'email_mailpit' && process.env['MAILPIT_HOST']?.trim()) {
+            const mp = process.env['MAILPIT_HOST'].trim();
+            trustedServerUrls.push(/^https?:\/\//i.test(mp) ? mp : `http://${mp}`);
+          }
+
+          const urlCheck = validateWebhookTargetUrl(candidateUrl, { trustedServerUrls });
+          if (!urlCheck.valid) {
+            res.status(400).json({ error: urlCheck.error || 'Blocked or invalid integration endpoint URL.' });
+            return;
+          }
+        }
+
+        nextConfig = mergeIntegrationConfig(existing[0].config, parsed.data.config);
+        const safePreview = redactIntegrationConfig(nextConfig);
+        const hasPrimaryField = Object.values(safePreview).some(
+          (val) => (typeof val === 'string' && val.trim().length > 0) || val === true,
         );
         nextStatus = hasPrimaryField ? 'NEEDS_AUTH' : 'NOT_CONNECTED';
         nextError = hasPrimaryField
@@ -312,8 +553,12 @@ router.patch(
         summary: `Updated ${existing[0].displayName} settings (${nextStatus})`,
       });
 
-      res.json({ integration: updated });
+      res.json({ integration: sanitizeIntegrationRecord(updated) });
     } catch (error) {
+      if (error instanceof EncryptionKeyMissingError) {
+        res.status(500).json({ error: error.message });
+        return;
+      }
       console.error('Failed to update integration:', error);
       res.status(500).json({ error: 'Could not update integration configuration.' });
     }

@@ -15,7 +15,6 @@ import {
 import {
   handleApprovalDecision,
   runAiEmployeeTurn,
-  runAutonomousOperator,
 } from '../lib/ai-agent.ts';
 import { filterAuthorizedTools } from '../lib/ai-tools.ts';
 import {
@@ -26,7 +25,11 @@ import {
   sanitizeOllamaModelName,
   validateOllamaBaseUrl,
 } from '../lib/ollama.ts';
-import { checkRateLimit } from '../lib/security.ts';
+import {
+  canAccessAiConversation,
+  checkRateLimit,
+  isAgencyAdminRole,
+} from '../lib/security.ts';
 import { logActivity } from '../lib/tenant.ts';
 import {
   type AuthRequest,
@@ -126,7 +129,11 @@ router.get(
       db
         .select()
         .from(aiRuns)
-        .where(eq(aiRuns.organizationId, orgId))
+        .where(
+          isAgencyAdminRole(req.activeRole!)
+            ? eq(aiRuns.organizationId, orgId)
+            : and(eq(aiRuns.organizationId, orgId), eq(aiRuns.userId, req.authUser!.id)),
+        )
         .orderBy(desc(aiRuns.createdAt))
         .limit(25),
     ]);
@@ -298,15 +305,21 @@ router.post(
     }
 
     if (parsed.data.taskType === 'AUTONOMOUS_OPERATOR') {
-      const agentResult = await runAutonomousOperator({
-        orgId,
-        userId: req.authUser!.id,
-        prompt: parsed.data.prompt,
-        baseUrl: savedCfg.endpoint,
-        model: selectedModel,
-      });
-
       try {
+        const turnResult = await runAiEmployeeTurn({
+          orgId,
+          userId: req.authUser!.id,
+          activeRole: req.activeRole!,
+          orgName: req.activeOrg!.name,
+          orgType: req.activeOrg!.accountType,
+          orgStatus: req.activeOrg!.status,
+          effectivePermissions: req.effectivePermissions!,
+          prompt: parsed.data.prompt,
+          businessId: parsed.data.businessId ?? null,
+          model: selectedModel,
+          baseUrl: savedCfg.endpoint,
+        });
+
         const [savedRun] = await db
           .insert(aiRuns)
           .values({
@@ -315,33 +328,51 @@ router.post(
             userId: req.authUser!.id,
             taskType: 'AUTONOMOUS_OPERATOR',
             prompt: parsed.data.prompt,
-            responseText: agentResult.message,
+            responseText: turnResult.content,
             provider: 'OLLAMA',
-            model: agentResult.model,
-            status: 'SUCCEEDED',
-            durationMs: agentResult.durationMs,
+            model: turnResult.model,
+            status: turnResult.status === 'FAILED' ? 'UNAVAILABLE' : 'SUCCEEDED',
+            durationMs: turnResult.durationMs,
           })
           .returning();
 
         await logActivity({
           organizationId: orgId,
           userId: req.authUser!.id,
-          action: 'ai.autonomous_operator',
+          action: 'ai.employee_turn',
           entityType: 'ai_run',
           entityId: String(savedRun.id),
-          summary: `Autonomous Operator executed action "${agentResult.actionResult?.action || 'NONE'}" (${agentResult.model})`,
+          summary: `AI Operator routed via AI Employee (${turnResult.model}) -> ${turnResult.status}`,
         });
 
         res.json({
           run: savedRun,
-          actionResult: agentResult.actionResult,
-          reasoning: agentResult.reasoning || agentResult.thought,
-          message: agentResult.message,
+          employeeTurn: turnResult,
+          actionResult: {
+            action: turnResult.toolExecutions[0]?.toolName || 'NONE',
+            status: turnResult.status,
+            title:
+              turnResult.status === 'AWAITING_APPROVAL'
+                ? 'Approval Required Before Execution'
+                : 'AI Employee Completed',
+            summary: turnResult.content,
+            details: {
+              conversationId: turnResult.conversationId,
+              toolExecutions: turnResult.toolExecutions,
+            },
+          },
+          reasoning: turnResult.reasoning,
+          message: turnResult.content,
         });
         return;
       } catch (err) {
-        console.error('Failed to persist Autonomous AI run:', err);
-        res.status(500).json({ error: 'Could not record autonomous AI execution.' });
+        const msg = err instanceof Error ? err.message : 'Could not execute AI operator request.';
+        if (msg.toLowerCase().includes('permission')) {
+          res.status(403).json({ error: msg });
+          return;
+        }
+        console.error('Failed to persist AI operator run:', err);
+        res.status(500).json({ error: 'Could not record AI execution.' });
         return;
       }
     }
@@ -414,9 +445,27 @@ router.post(
     }
 
     const prompt = String(req.body?.prompt || '').trim();
-    if (prompt.length < 3) {
-      res.status(400).json({ error: 'Please enter a valid command or prompt.' });
+    if (prompt.length < 3 || prompt.length > 4000) {
+      res.status(400).json({ error: 'Please enter a valid command or prompt (3–4000 characters).' });
       return;
+    }
+
+    const businessIdRaw = req.body?.businessId;
+    const businessId =
+      businessIdRaw !== null && businessIdRaw !== undefined && Number.isInteger(Number(businessIdRaw)) && Number(businessIdRaw) > 0
+        ? Number(businessIdRaw)
+        : null;
+
+    if (businessId) {
+      const [biz] = await db
+        .select({ id: businesses.id })
+        .from(businesses)
+        .where(and(eq(businesses.id, businessId), eq(businesses.organizationId, orgId)))
+        .limit(1);
+      if (!biz) {
+        res.status(400).json({ error: 'Selected business does not belong to this workspace.' });
+        return;
+      }
     }
 
     const savedCfg = await getOrgOllamaConfig(orgId);
@@ -429,46 +478,72 @@ router.post(
     }
 
     try {
-      const agentResult = await runAutonomousOperator({
+      const turnResult = await runAiEmployeeTurn({
         orgId,
         userId: req.authUser!.id,
+        activeRole: req.activeRole!,
+        orgName: req.activeOrg!.name,
+        orgType: req.activeOrg!.accountType,
+        orgStatus: req.activeOrg!.status,
+        effectivePermissions: req.effectivePermissions!,
         prompt,
-        baseUrl: savedCfg.endpoint,
+        businessId,
         model: selectedModel,
+        baseUrl: savedCfg.endpoint,
+        googleCalendarToken:
+          typeof req.body?.googleCalendarToken === 'string' ? req.body.googleCalendarToken : null,
       });
 
       const [savedRun] = await db
         .insert(aiRuns)
         .values({
           organizationId: orgId,
-          businessId: req.body?.businessId ? Number(req.body.businessId) : null,
+          businessId,
           userId: req.authUser!.id,
           taskType: 'AUTONOMOUS_OPERATOR',
           prompt,
-          responseText: agentResult.message,
+          responseText: turnResult.content,
           provider: 'OLLAMA',
-          model: agentResult.model,
-          status: 'SUCCEEDED',
-          durationMs: agentResult.durationMs,
+          model: turnResult.model,
+          status: turnResult.status === 'FAILED' ? 'UNAVAILABLE' : 'SUCCEEDED',
+          durationMs: turnResult.durationMs,
         })
         .returning();
 
       await logActivity({
         organizationId: orgId,
         userId: req.authUser!.id,
-        action: 'ai.autonomous_operator',
+        action: 'ai.employee_turn',
         entityType: 'ai_run',
         entityId: String(savedRun.id),
-        summary: `Autonomous Operator executed action "${agentResult.actionResult?.action || 'NONE'}" (${agentResult.model})`,
+        summary: `AI agent endpoint routed via AI Employee (${turnResult.model}) -> ${turnResult.status}`,
       });
 
       res.json({
         run: savedRun,
-        actionResult: agentResult.actionResult,
-        reasoning: agentResult.reasoning || agentResult.thought,
-        message: agentResult.message,
+        employeeTurn: turnResult,
+        actionResult: {
+          action: turnResult.toolExecutions[0]?.toolName || 'NONE',
+          status: turnResult.status,
+          title:
+            turnResult.status === 'AWAITING_APPROVAL'
+              ? 'Approval Required Before Execution'
+              : 'AI Employee Completed',
+          summary: turnResult.content,
+          details: {
+            conversationId: turnResult.conversationId,
+            toolExecutions: turnResult.toolExecutions,
+          },
+        },
+        reasoning: turnResult.reasoning,
+        message: turnResult.content,
       });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Agent execution failed.';
+      if (msg.toLowerCase().includes('permission')) {
+        res.status(403).json({ error: msg });
+        return;
+      }
       console.error('Autonomous agent execution failed:', err);
       res.status(500).json({ error: 'Agent execution failed.' });
     }
@@ -488,14 +563,32 @@ router.delete(
     }
 
     try {
-      const deleted = await db
-        .delete(aiRuns)
+      const [existingRun] = await db
+        .select({ id: aiRuns.id, userId: aiRuns.userId })
+        .from(aiRuns)
         .where(and(eq(aiRuns.id, id), eq(aiRuns.organizationId, req.activeOrg!.id)))
-        .returning({ id: aiRuns.id });
-      if (deleted.length === 0) {
+        .limit(1);
+
+      if (!existingRun) {
         res.status(404).json({ error: 'AI run not found.' });
         return;
       }
+
+      if (
+        !canAccessAiConversation({
+          conversationUserId: existingRun.userId,
+          requesterUserId: req.authUser!.id,
+          activeRole: req.activeRole!,
+        })
+      ) {
+        res.status(403).json({ error: 'Permission denied: you cannot delete another user’s AI run.' });
+        return;
+      }
+
+      await db
+        .delete(aiRuns)
+        .where(and(eq(aiRuns.id, id), eq(aiRuns.organizationId, req.activeOrg!.id)));
+
       res.json({ ok: true });
     } catch (err) {
       console.error('Delete AI run failed:', err);
@@ -558,7 +651,14 @@ router.get(
       const list = await db
         .select()
         .from(aiConversations)
-        .where(eq(aiConversations.organizationId, req.activeOrg!.id))
+        .where(
+          isAgencyAdminRole(req.activeRole!)
+            ? eq(aiConversations.organizationId, req.activeOrg!.id)
+            : and(
+                eq(aiConversations.organizationId, req.activeOrg!.id),
+                eq(aiConversations.userId, req.authUser!.id),
+              ),
+        )
         .orderBy(desc(aiConversations.updatedAt))
         .limit(40);
       res.json({ conversations: list });
@@ -653,6 +753,17 @@ router.get(
         return;
       }
 
+      if (
+        !canAccessAiConversation({
+          conversationUserId: conversation.userId,
+          requesterUserId: req.authUser!.id,
+          activeRole: req.activeRole!,
+        })
+      ) {
+        res.status(403).json({ error: 'Permission denied: you do not have access to this private conversation.' });
+        return;
+      }
+
       const [msgs, execs] = await Promise.all([
         db
           .select()
@@ -697,20 +808,41 @@ router.delete(
     }
 
     try {
-      const deleted = await db
-        .delete(aiConversations)
+      const [existing] = await db
+        .select({ id: aiConversations.id, userId: aiConversations.userId })
+        .from(aiConversations)
         .where(
           and(
             eq(aiConversations.id, convId),
             eq(aiConversations.organizationId, req.activeOrg!.id),
           ),
         )
-        .returning({ id: aiConversations.id });
+        .limit(1);
 
-      if (deleted.length === 0) {
+      if (!existing) {
         res.status(404).json({ error: 'Conversation not found.' });
         return;
       }
+
+      if (
+        !canAccessAiConversation({
+          conversationUserId: existing.userId,
+          requesterUserId: req.authUser!.id,
+          activeRole: req.activeRole!,
+        })
+      ) {
+        res.status(403).json({ error: 'Permission denied: you cannot delete another user’s private conversation.' });
+        return;
+      }
+
+      await db
+        .delete(aiConversations)
+        .where(
+          and(
+            eq(aiConversations.id, convId),
+            eq(aiConversations.organizationId, req.activeOrg!.id),
+          ),
+        );
 
       res.json({ ok: true });
     } catch (err) {
@@ -781,6 +913,7 @@ router.post(
       const result = await runAiEmployeeTurn({
         orgId,
         userId,
+        activeRole: req.activeRole!,
         orgName: req.activeOrg!.name,
         orgType: req.activeOrg!.accountType,
         orgStatus: req.activeOrg!.status,
@@ -806,11 +939,11 @@ router.post(
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'AI Employee request failed.';
-      if (message.includes('not found')) {
+      if (message.toLowerCase().includes('not found')) {
         res.status(404).json({ error: message });
         return;
       }
-      if (message.includes('permission')) {
+      if (message.toLowerCase().includes('permission')) {
         res.status(403).json({ error: message });
         return;
       }
@@ -872,6 +1005,7 @@ router.post(
         orgName: req.activeOrg!.name,
         orgStatus: req.activeOrg!.status,
         userId: req.authUser!.id,
+        activeRole: req.activeRole!,
         effectivePermissions: req.effectivePermissions!,
         decision: parsed.data.decision,
         googleCalendarToken: parsed.data.googleCalendarToken ?? null,
@@ -889,15 +1023,15 @@ router.post(
       res.json(result);
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Approval decision failed.';
-      if (message.includes('not found')) {
+      if (message.toLowerCase().includes('not found')) {
         res.status(404).json({ error: message });
         return;
       }
-      if (message.includes('already processed')) {
+      if (message.toLowerCase().includes('already processed')) {
         res.status(400).json({ error: message });
         return;
       }
-      if (message.includes('Permission denied')) {
+      if (message.toLowerCase().includes('permission')) {
         res.status(403).json({ error: message });
         return;
       }

@@ -1,5 +1,59 @@
 import 'dotenv/config';
+import {
+  encryptSecret,
+  isAppEncryptionConfigured,
+  isEncryptedSecretValue,
+  isSensitiveConfigKey,
+} from '../lib/crypto.ts';
 import { createPool } from './index.ts';
+
+/**
+ * Encrypts any legacy plaintext secrets stored inside integrations.config.
+ * Safe and idempotent; skips cleanly if APP_ENCRYPTION_KEY is not configured yet.
+ */
+export async function migratePlaintextIntegrationSecrets(
+  pool: ReturnType<typeof createPool>,
+): Promise<{ migratedRows: number; skippedReason?: string }> {
+  if (!isAppEncryptionConfigured()) {
+    return {
+      migratedRows: 0,
+      skippedReason: 'APP_ENCRYPTION_KEY not configured; skipping plaintext secret migration.',
+    };
+  }
+
+  const res = await pool.query<{ id: number; config: Record<string, unknown> }>(
+    'SELECT id, config FROM integrations',
+  );
+  let migratedRows = 0;
+
+  for (const row of res.rows) {
+    const cfg = row.config && typeof row.config === 'object' ? { ...(row.config as Record<string, unknown>) } : {};
+    let changed = false;
+
+    for (const [key, val] of Object.entries(cfg)) {
+      if (
+        isSensitiveConfigKey(key) &&
+        typeof val === 'string' &&
+        val.trim().length > 0 &&
+        !isEncryptedSecretValue(val)
+      ) {
+        const plain = (val as string).trim();
+        cfg[key] = encryptSecret(plain);
+        changed = true;
+      }
+    }
+
+    if (changed) {
+      await pool.query(
+        'UPDATE integrations SET config = $1::jsonb, updated_at = now() WHERE id = $2',
+        [JSON.stringify(cfg), row.id],
+      );
+      migratedRows += 1;
+    }
+  }
+
+  return { migratedRows };
+}
 
 /**
  * Non-destructive, idempotent schema upgrade for existing LocalGrowth OS databases.
@@ -34,6 +88,23 @@ export async function ensureMultiAccountSchema(): Promise<{ applied: boolean; re
 
       ALTER TABLE appointments
         ADD COLUMN IF NOT EXISTS meeting_url text NOT NULL DEFAULT '';
+
+      ALTER TABLE webhooks
+        ADD COLUMN IF NOT EXISTS encrypted_secret text NOT NULL DEFAULT '';
+
+      CREATE TABLE IF NOT EXISTS webhook_receipts (
+        id serial PRIMARY KEY,
+        provider text NOT NULL,
+        event_key text NOT NULL,
+        organization_id integer REFERENCES organizations(id) ON DELETE CASCADE,
+        webhook_id integer REFERENCES webhooks(id) ON DELETE CASCADE,
+        received_at timestamp NOT NULL DEFAULT now(),
+        expires_at timestamp NOT NULL
+      );
+      CREATE UNIQUE INDEX IF NOT EXISTS webhook_receipts_provider_event_idx
+        ON webhook_receipts (provider, event_key);
+      CREATE INDEX IF NOT EXISTS webhook_receipts_expires_idx
+        ON webhook_receipts (expires_at);
 
       CREATE INDEX IF NOT EXISTS organizations_parent_agency_idx
         ON organizations (parent_agency_id);
@@ -216,6 +287,8 @@ export async function ensureMultiAccountSchema(): Promise<{ applied: boolean; re
         WHERE i.organization_id = o.id AND i.provider_key = 'google_ads'
       );
     `);
+
+    await migratePlaintextIntegrationSecrets(pool);
 
     return { applied: true };
   } catch (error) {
