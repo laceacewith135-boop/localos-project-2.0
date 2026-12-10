@@ -25,6 +25,7 @@ import { SocialView } from './components/SocialView';
 import { TasksView } from './components/TasksView';
 import { TeamView } from './components/TeamView';
 import { TopBar } from './components/TopBar';
+import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { WebsitesView } from './components/WebsitesView';
 import {
   apiRequest,
@@ -345,153 +346,155 @@ export default function App() {
               </div>
             )}
 
-          {activeSection === 'agency-dashboard' && (
-            <AgencyDashboardView
-              activeOrg={sessionData.activeOrganization}
-              onSwitchOrg={(id) => handleSwitchOrg(id, 'dashboard')}
-              onNotify={notify}
-            />
-          )}
+          <ErrorBoundary key={activeSection} fallbackTitle={`Unable to load ${activeSection} view`}>
+            {activeSection === 'agency-dashboard' && (
+              <AgencyDashboardView
+                activeOrg={sessionData.activeOrganization}
+                onSwitchOrg={(id) => handleSwitchOrg(id, 'dashboard')}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'dashboard' && (
-            <DashboardView
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              onNavigate={setActiveSection}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'dashboard' && (
+              <DashboardView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onNavigate={setActiveSection}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'lead-finder' && (
-            <LeadFinderView
-              activeOrg={sessionData.activeOrganization}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'lead-finder' && (
+              <LeadFinderView
+                activeOrg={sessionData.activeOrganization}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'crm' && (
-            <CrmView activeOrg={sessionData.activeOrganization} onNotify={notify} />
-          )}
+            {activeSection === 'crm' && (
+              <CrmView activeOrg={sessionData.activeOrganization} onNotify={notify} />
+            )}
 
-          {activeSection === 'pipeline' && (
-            <PipelineView
-              activeOrg={sessionData.activeOrganization}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'pipeline' && (
+              <PipelineView
+                activeOrg={sessionData.activeOrganization}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'conversations' && (
-            <ConversationsView
-              activeOrg={sessionData.activeOrganization}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'conversations' && (
+              <ConversationsView
+                activeOrg={sessionData.activeOrganization}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'email-marketing' && (
-            <EmailMarketingView
-              activeOrg={sessionData.activeOrganization}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'email-marketing' && (
+              <EmailMarketingView
+                activeOrg={sessionData.activeOrganization}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'automation' && (
-            <AutomationView
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'automation' && (
+              <AutomationView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'calendar' && (
-            <CalendarView
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'calendar' && (
+              <CalendarView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'reputation' && (
-            <ReputationView
-              activeOrg={sessionData.activeOrganization}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'reputation' && (
+              <ReputationView
+                activeOrg={sessionData.activeOrganization}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'gbp' && (
-            <GbpView activeOrg={sessionData.activeOrganization} onNotify={notify} />
-          )}
+            {activeSection === 'gbp' && (
+              <GbpView activeOrg={sessionData.activeOrganization} onNotify={notify} />
+            )}
 
-          {activeSection === 'tasks' && (
-            <TasksView activeOrg={sessionData.activeOrganization} onNotify={notify} />
-          )}
+            {activeSection === 'tasks' && (
+              <TasksView activeOrg={sessionData.activeOrganization} onNotify={notify} />
+            )}
 
-          {activeSection === 'websites' && (
-            <WebsitesView activeOrg={sessionData.activeOrganization} onNotify={notify} />
-          )}
+            {activeSection === 'websites' && (
+              <WebsitesView activeOrg={sessionData.activeOrganization} onNotify={notify} />
+            )}
 
-          {activeSection === 'forms' && (
-            <FormsView activeOrg={sessionData.activeOrganization} onNotify={notify} />
-          )}
+            {activeSection === 'forms' && (
+              <FormsView activeOrg={sessionData.activeOrganization} onNotify={notify} />
+            )}
 
-          {activeSection === 'client-portal' && (
-            <ClientPortalView
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'client-portal' && (
+              <ClientPortalView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'reports' && (
-            <ReportsView activeOrg={sessionData.activeOrganization} onNotify={notify} />
-          )}
+            {activeSection === 'reports' && (
+              <ReportsView activeOrg={sessionData.activeOrganization} onNotify={notify} />
+            )}
 
-          {activeSection === 'social' && (
-            <SocialView
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'social' && (
+              <SocialView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'payments' && (
-            <PaymentsView
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'payments' && (
+              <PaymentsView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'ai-assistant' && (
-            <AiAssistantView
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              onNavigate={setActiveSection}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'ai-assistant' && (
+              <AiAssistantView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onNavigate={setActiveSection}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'team' && (
-            <TeamView
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              currentUserId={sessionData.user.id}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'team' && (
+              <TeamView
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                currentUserId={sessionData.user.id}
+                onNotify={notify}
+              />
+            )}
 
-          {activeSection === 'settings' && (
-            <SettingsView
-              user={sessionData.user}
-              activeOrg={sessionData.activeOrganization}
-              activeRole={sessionData.activeRole}
-              onRefreshSession={loadSession}
-              onNotify={notify}
-            />
-          )}
+            {activeSection === 'settings' && (
+              <SettingsView
+                user={sessionData.user}
+                activeOrg={sessionData.activeOrganization}
+                activeRole={sessionData.activeRole}
+                onRefreshSession={loadSession}
+                onNotify={notify}
+              />
+            )}
 
-          {!liveSections.includes(activeSection) && (
-            <PhaseModuleView section={activeSection} onNavigate={setActiveSection} />
-          )}
+            {!liveSections.includes(activeSection) && (
+              <PhaseModuleView section={activeSection} onNavigate={setActiveSection} />
+            )}
+          </ErrorBoundary>
         </main>
       </div>
 

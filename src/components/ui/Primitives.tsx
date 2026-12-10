@@ -10,6 +10,32 @@ import {
 } from 'lucide-react';
 import { type ReactNode, isValidElement, useEffect, useRef, useState } from 'react';
 
+/**
+ * Safely converts an icon prop (JSX element, function component, or Lucide forwardRef object)
+ * into a valid ReactNode. Prevents React child object errors: {$$typeof, render}.
+ */
+export function renderSafeIcon(
+  icon: ReactNode | any,
+  fallbackClassName = 'w-4 h-4',
+): ReactNode {
+  if (!icon) return null;
+  if (isValidElement(icon)) {
+    return icon;
+  }
+  if (typeof icon === 'function') {
+    const Component = icon;
+    return <Component className={fallbackClassName} />;
+  }
+  if (typeof icon === 'object' && icon !== null && ('$$typeof' in icon || 'render' in icon)) {
+    const Component = icon as React.ComponentType<{ className?: string }>;
+    return <Component className={fallbackClassName} />;
+  }
+  if (typeof icon === 'string' || typeof icon === 'number') {
+    return icon;
+  }
+  return null;
+}
+
 interface PageHeaderProps {
   title: string;
   subtitle?: ReactNode;
@@ -69,11 +95,7 @@ export function KpiMetricCard({
             ? 'text-blue-700'
             : 'text-slate-900';
 
-  const renderedIcon = isValidElement(icon)
-    ? icon
-    : typeof icon === 'function'
-      ? (icon as any)({ className: 'w-4 h-4' })
-      : icon;
+  const renderedIcon = renderSafeIcon(icon, 'w-4 h-4');
 
   return (
     <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
@@ -290,11 +312,7 @@ export function ActionMenu({ label = 'Manage', items, compact = false }: ActionM
                 >
                   {item.icon && (
                     <span className="shrink-0 opacity-80">
-                      {isValidElement(item.icon)
-                        ? item.icon
-                        : typeof item.icon === 'function'
-                          ? (item.icon as any)({ className: 'w-4 h-4' })
-                          : item.icon}
+                      {renderSafeIcon(item.icon, 'w-4 h-4')}
                     </span>
                   )}
                   <span className="truncate">{item.label}</span>
@@ -375,11 +393,7 @@ interface EmptyStateProps {
 }
 
 export function EmptyState({ icon, title, description, action }: EmptyStateProps) {
-  const renderedIcon = isValidElement(icon)
-    ? icon
-    : typeof icon === 'function'
-      ? icon({ className: 'w-5 h-5' })
-      : icon;
+  const renderedIcon = renderSafeIcon(icon, 'w-5 h-5');
 
   return (
     <div className="bg-white border border-slate-200/90 rounded-xl px-6 py-12 text-center">

@@ -395,6 +395,9 @@ export function Sidebar({
               <div className="relative">
                 <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2 pointer-events-none" />
                 <input
+                  id="sidebar-account-search"
+                  name="accountSearch"
+                  aria-label="Search client accounts"
                   type="search"
                   value={accountSearch}
                   onChange={(e) => setAccountSearch(e.target.value)}

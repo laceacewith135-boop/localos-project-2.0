@@ -172,7 +172,7 @@ export function FormsView({ activeOrg, onNotify }: FormsViewProps) {
       ) : tab === 'forms' ? (
         forms.length === 0 ? (
           <EmptyState
-            icon={ClipboardList}
+            icon={<ClipboardList className="w-5 h-5" />}
             title="No forms created yet"
             description="Load starter local-service estimate forms or build your own intake survey."
           />
@@ -221,7 +221,7 @@ export function FormsView({ activeOrg, onNotify }: FormsViewProps) {
         )
       ) : submissions.length === 0 ? (
         <EmptyState
-          icon={Inbox}
+          icon={<Inbox className="w-5 h-5" />}
           title="No form submissions yet"
           description="Test any published funnel in Websites & Funnels to watch new leads and survey answers arrive here automatically."
         />

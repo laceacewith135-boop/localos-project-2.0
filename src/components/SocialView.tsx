@@ -263,7 +263,7 @@ export function SocialView({ activeOrg, activeRole, onNotify }: SocialViewProps)
         <SkeletonCards count={4} />
       ) : filteredPosts.length === 0 ? (
         <EmptyState
-          icon={Share2}
+          icon={<Share2 className="w-5 h-5" />}
           title="No Social Posts Yet"
           description="Schedule a Google Business Profile update or load starter local-service post templates."
         />

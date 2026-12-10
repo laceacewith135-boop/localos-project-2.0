@@ -456,7 +456,7 @@ export function ConversationsView({ activeOrg, onNotify }: ConversationsViewProp
               </div>
             ) : conversations.length === 0 ? (
               <EmptyState
-                icon={MessageSquare}
+                icon={<MessageSquare className="w-5 h-5" />}
                 title="No conversation threads yet"
                 description="Start an outreach thread or log internal prospect notes to keep team context together."
               />

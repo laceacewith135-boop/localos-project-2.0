@@ -702,7 +702,7 @@ export function ClientPortalView({ activeOrg, activeRole, onNotify }: ClientPort
         <SkeletonCards count={4} />
       ) : !snapshot ? (
         <EmptyState
-          icon={Briefcase}
+          icon={<Briefcase className="w-5 h-5" />}
           title="No Client Businesses Yet"
           description="Save a prospect in Lead Finder or add a client account in CRM to view deliverables and generate shareable client portal links."
         />

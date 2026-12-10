@@ -547,7 +547,7 @@ export function AutomationView({ activeOrg, activeRole, onNotify }: AutomationVi
             <div className="space-y-3">
               {workflows.length === 0 ? (
                 <EmptyState
-                  icon={Workflow}
+                  icon={<Workflow className="w-5 h-5" />}
                   title="No automation workflows configured yet"
                   description="Load starter US local agency workflows or build your own triggers for new leads, won deals, and booked appointments."
                 />

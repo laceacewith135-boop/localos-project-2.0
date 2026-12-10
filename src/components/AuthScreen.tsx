@@ -281,12 +281,15 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             {mode === 'register' && (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <label htmlFor="auth-full-name" className="block text-xs font-medium text-slate-700 mb-1.5">
                     Full Name
                   </label>
                   <input
+                    id="auth-full-name"
+                    name="fullName"
                     type="text"
                     required
+                    autoComplete="name"
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Jordan Taylor"
@@ -294,14 +297,17 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <label htmlFor="auth-agency-name" className="block text-xs font-medium text-slate-700 mb-1.5">
                     Agency Name
                   </label>
                   <div className="relative">
                     <Building2 className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                     <input
+                      id="auth-agency-name"
+                      name="agencyName"
                       type="text"
                       required
+                      autoComplete="organization"
                       value={agencyName}
                       onChange={(e) => setAgencyName(e.target.value)}
                       placeholder="Summit Local Digital"
@@ -314,14 +320,17 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
 
             {mode !== 'reset' && (
               <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                <label htmlFor="auth-email" className="block text-xs font-medium text-slate-700 mb-1.5">
                   Email Address
                 </label>
                 <div className="relative">
                   <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                   <input
+                    id="auth-email"
+                    name="email"
                     type="email"
                     required
+                    autoComplete="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder="owner@agency.com"
@@ -334,7 +343,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             {(mode === 'login' || mode === 'register') && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-medium text-slate-700">Password</label>
+                  <label htmlFor="auth-password" className="block text-xs font-medium text-slate-700">Password</label>
                   {mode === 'login' && (
                     <button
                       type="button"
@@ -352,8 +361,11 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                 <div className="relative">
                   <Lock className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                   <input
+                    id="auth-password"
+                    name="password"
                     type={showPassword ? 'text' : 'password'}
                     required
+                    autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                     minLength={mode === 'register' ? 8 : 1}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -375,12 +387,14 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
             {mode === 'reset' && (
               <>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <label htmlFor="auth-reset-token" className="block text-xs font-medium text-slate-700 mb-1.5">
                     Reset Token
                   </label>
                   <div className="relative">
                     <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-3 pointer-events-none" />
                     <input
+                      id="auth-reset-token"
+                      name="resetToken"
                       type="text"
                       required
                       value={resetToken}
@@ -391,12 +405,15 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
                   </div>
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1.5">
+                  <label htmlFor="auth-new-password" className="block text-xs font-medium text-slate-700 mb-1.5">
                     New Password
                   </label>
                   <input
+                    id="auth-new-password"
+                    name="newPassword"
                     type="password"
                     required
+                    autoComplete="new-password"
                     minLength={8}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}

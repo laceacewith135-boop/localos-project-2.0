@@ -282,7 +282,7 @@ export function WebsitesView({ activeOrg, onNotify }: WebsitesViewProps) {
         <SkeletonCards count={4} />
       ) : pages.length === 0 ? (
         <EmptyState
-          icon={Globe}
+          icon={<Globe className="w-5 h-5" />}
           title="No landing pages built yet"
           description="Load starter Roofing & HVAC funnels or create a custom local offer page linked to a CRM lead form."
         />

@@ -247,6 +247,9 @@ export function TopBar({
               <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-2.5 pointer-events-none" />
               <input
                 ref={searchInputRef}
+                id="global-search-input"
+                name="globalSearch"
+                aria-label="Search contacts, deals, tasks"
                 type="search"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

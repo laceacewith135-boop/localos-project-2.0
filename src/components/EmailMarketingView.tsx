@@ -475,7 +475,7 @@ export function EmailMarketingView({ activeOrg, onNotify }: EmailMarketingViewPr
             <div className="space-y-3">
               {campaigns.length === 0 ? (
                 <EmptyState
-                  icon={Mail}
+                  icon={<Mail className="w-5 h-5" />}
                   title="No email campaigns created yet"
                   description="Build targeted outreach for Roofing, Plumbing, HVAC, Electrical, or Dental segments. Every send enforces opt-in consent and suppression checks first."
                 />

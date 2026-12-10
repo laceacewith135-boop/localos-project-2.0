@@ -410,7 +410,7 @@ export function ReputationView({ activeOrg, onNotify }: ReputationViewProps) {
 
           {filteredReviews.length === 0 ? (
             <EmptyState
-              icon={Star}
+              icon={<Star className="w-5 h-5" />}
               title="No matching reviews"
               description="Log a review manually or import a CSV export to start drafting and tracking client review replies."
             />

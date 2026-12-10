@@ -396,6 +396,9 @@ export function LeadFinderView({ activeOrg, onNotify }: LeadFinderViewProps) {
         <div className="relative lg:col-span-2">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
           <input
+            id="lead-search-input"
+            name="leadSearch"
+            aria-label="Search prospects"
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -404,6 +407,8 @@ export function LeadFinderView({ activeOrg, onNotify }: LeadFinderViewProps) {
           />
         </div>
         <select
+          id="lead-industry-select"
+          name="industryFilter"
           value={industry}
           onChange={(e) => setIndustry(e.target.value)}
           aria-label="Filter by industry"
@@ -417,6 +422,9 @@ export function LeadFinderView({ activeOrg, onNotify }: LeadFinderViewProps) {
           ))}
         </select>
         <input
+          id="lead-city-input"
+          name="cityFilter"
+          aria-label="Filter by city"
           type="text"
           value={city}
           onChange={(e) => setCity(e.target.value)}
@@ -456,7 +464,7 @@ export function LeadFinderView({ activeOrg, onNotify }: LeadFinderViewProps) {
           </div>
         ) : rows.length === 0 ? (
           <EmptyState
-            icon={Search}
+            icon={<Search className="w-5 h-5" />}
             title="No prospects match these filters"
             description="Add a local service business manually or import a compliant CSV prospect list."
             action={

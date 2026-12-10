@@ -485,7 +485,7 @@ export function GbpView({ activeOrg, onNotify }: GbpViewProps) {
         <SkeletonCards count={4} />
       ) : profiles.length === 0 ? (
         <EmptyState
-          icon={MapPin}
+          icon={<MapPin className="w-5 h-5" />}
           title="No GBP profiles tracked yet"
           description="Add a prospect or client profile (pre-filling directly from Lead Finder businesses) to score completeness and generate local SEO audit checklists."
         />
