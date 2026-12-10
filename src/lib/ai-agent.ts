@@ -85,28 +85,33 @@ function planWebsiteFromBrief(prompt: string): FallbackPlanResult {
     : lower.includes('clean') ? 'Cleaning'
     : 'Roofing';
 
-  const designConcept = lower.includes('luxur')
-    ? 'luxury_editorial'
-    : lower.includes('minimal')
-      ? 'modern_minimal'
-      : undefined;
-
   const brief = parseWebsiteBriefFromPrompt(prompt);
+  const designConcept =
+    brief.designConcept ||
+    (lower.includes('premium') || lower.includes('luxur')
+      ? 'luxury_editorial'
+      : lower.includes('minimal')
+        ? 'modern_minimal'
+        : lower.includes('bold')
+          ? 'bold_conversion'
+          : 'luxury_editorial');
+
   const businessName =
     brief.businessName ||
+    (prompt.match(/company called\s+([^,\n]{3,80})/i) || [])[1]?.trim() ||
     (prompt.match(/["']([^"']{3,60})["']/) || [])[1] ||
     `${industry} Website`;
 
   return {
-    thought: `Building website for ${businessName} from user brief (WhatsApp/phone/city extracted when present).`,
+    thought: `Building premium multi-page site for ${businessName} in ${brief.city || 'local market'} with CRM forms and WhatsApp wired from your brief.`,
     calls: [
       {
         toolName: 'create_website',
         arguments: {
           businessName,
           industry: brief.industry || industry,
-          city: brief.city || 'Austin, TX',
-          ...(designConcept ? { designConcept } : {}),
+          city: brief.city || 'Dallas–Fort Worth, TX',
+          designConcept,
           ...(brief.phone ? { phone: brief.phone } : {}),
           ...(brief.whatsappNumber ? { whatsappNumber: brief.whatsappNumber } : {}),
           ...(brief.offer ? { offer: brief.offer } : {}),
