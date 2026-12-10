@@ -1,22 +1,6 @@
+# Optional services only. LocalGrowth OS uses PGlite (no Postgres container required).
+# Start Mailpit for local email testing: docker compose up -d mailpit
 services:
-  postgres:
-    image: postgres:16-alpine
-    container_name: localgrowth_postgres
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${SQL_USER:-localgrowth}
-      POSTGRES_PASSWORD: ${SQL_PASSWORD:-localgrowth_dev_password}
-      POSTGRES_DB: ${SQL_DB_NAME:-localgrowth_os}
-    ports:
-      - "5432:5432"
-    volumes:
-      - localgrowth_pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${SQL_USER:-localgrowth} -d ${SQL_DB_NAME:-localgrowth_os}"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-
   mailpit:
     image: axllent/mailpit:latest
     container_name: localgrowth_mailpit
@@ -24,6 +8,3 @@ services:
     ports:
       - "1025:1025"
       - "8025:8025"
-
-volumes:
-  localgrowth_pgdata:

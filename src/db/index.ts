@@ -73,14 +73,19 @@ export async function initDbSchema(): Promise<void> {
     );
     if (!adminCheck.rows || adminCheck.rows.length === 0) {
       const pwdHash = hashPassword('Admin123!');
-      await client.query(
+
+      const userRes = await client.query(
         `INSERT INTO users (email, full_name, password_hash, job_title, avatar_initials)
-         VALUES ($1, $2, $3, $4, $5)`,
+         VALUES ($1, $2, $3, $4, $5)
+         RETURNING id`,
         ['admin@localgrowth.os', 'LocalGrowth Admin', pwdHash, 'Agency Owner', 'LA'],
       );
-      await client.query(
+      const userId = userRes.rows?.[0]?.id;
+
+      const orgRes = await client.query(
         `INSERT INTO organizations (name, slug, account_type, status, industry_focus, website)
-         VALUES ($1, $2, $3, $4, $5, $6)`,
+         VALUES ($1, $2, $3, $4, $5, $6)
+         RETURNING id`,
         [
           'Summit Ridge Roofing Agency',
           'summit-ridge-roofing',
@@ -90,10 +95,17 @@ export async function initDbSchema(): Promise<void> {
           'https://summitridgeroofing.example.com',
         ],
       );
-      await client.query(
-        `INSERT INTO organization_memberships (organization_id, user_id, role)
-         VALUES (1, 1, 'OWNER')`,
-      );
+      const orgId = orgRes.rows?.[0]?.id;
+
+      if (userId != null && orgId != null) {
+        await client.query(
+          `INSERT INTO organization_memberships (organization_id, user_id, role)
+           VALUES ($1, $2, 'OWNER')`,
+          [orgId, userId],
+        );
+      } else {
+        console.warn('Seed skipped membership: missing user or organization id from INSERT RETURNING');
+      }
     }
   } catch (err) {
     console.error('Failed to initialize database schema:', err);

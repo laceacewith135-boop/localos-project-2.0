@@ -6,19 +6,30 @@ Self-hosted, free-first marketing agency operating system designed for agencies 
 
 - **Frontend**: React 19, TypeScript, Tailwind CSS v4, Lucide Icons (`src/components/*`)
 - **Backend**: Node.js + Express (`server.ts`, `src/routes/*`)
-- **Database & ORM**: PostgreSQL + Drizzle ORM (`src/db/schema.ts`, `src/db/index.ts`, `src/db/drizzle.config.ts`)
+- **Database**: **PGlite** (embedded Postgres) + Drizzle ORM — data lives in `./localgrowth_pgdata` on disk. No external database server required.
 - **Local AI**: Ollama (`qwen3:4b`) via `http://127.0.0.1:11434` (`src/lib/ollama.ts`, `src/routes/ai.ts`)
 - **Authentication & Security**:
   - Dual authentication: Local self-hosted Email/Password (`scrypt` salted password hashing + SHA-256 hashed 24-hour Bearer sessions + password reset workflow) and optional Google Sign-In
   - Multi-tenant organization isolation enforced server-side (`X-Organization-Id` validated against `organization_memberships`)
   - 6-tier RBAC (`OWNER`, `ADMIN`, `MANAGER`, `SALES_REP`, `MARKETING_SPECIALIST`, `CLIENT`)
 
+## Default login (first run)
+
+On first start the app seeds:
+
+| Field | Value |
+|-------|--------|
+| Email | `admin@localgrowth.os` |
+| Password | `Admin123!` |
+
+Change this password after first login.
+
 ## Windows 10/11 Local Setup (PowerShell)
 
 ### Prerequisites
 - [Node.js 20+](https://nodejs.org/)
-- [Docker Desktop for Windows](https://www.docker.com/products/docker-desktop/) (running)
 - [Ollama for Windows](https://ollama.com/download/windows) (for the local `qwen3:4b` AI Assistant)
+- Docker is **optional** (only needed if you want Mailpit for local email testing)
 
 ### 1. Pull the Local AI Model
 ```powershell
@@ -31,19 +42,49 @@ ollama serve
 ```powershell
 .\setup.ps1
 ```
-This checks Node.js and Docker, creates `.env` from `.env.example`, and installs npm dependencies.
-
-Open `.env` and set matching local database passwords for both `SQL_PASSWORD` and `SQL_ADMIN_PASSWORD` (for example, any local password you choose).
+This checks Node.js, creates `.env` from `.env.example` (if missing), and installs npm dependencies.
 
 ### 3. Start LocalGrowth OS
 ```powershell
 .\start.ps1
 ```
-This starts PostgreSQL (`localhost:5432`) and Mailpit (`localhost:8025`) via Docker Compose, waits for PostgreSQL health, pushes the Drizzle schema, and launches the app at `http://localhost:3000`.
+This launches the app at `http://localhost:3000`.  
+PGlite creates/uses `./localgrowth_pgdata` automatically and applies the schema + seed on first run.
 
-### 4. Stop, Backup, and Restore
+Optional: start Mailpit only (local email catcher) with:
+```powershell
+docker compose up -d mailpit
+```
+Then open http://localhost:8025
+
+### 4. Stop
 ```powershell
 .\stop.ps1
-.\backup.ps1
-.\restore.ps1 -BackupFile .\backups\localgrowth-backup-YYYYMMDD-HHMMSS.sql
 ```
+Stops any optional Docker services (Mailpit). The app itself is stopped with Ctrl+C in the terminal running `start.ps1`.  
+Your PGlite data in `./localgrowth_pgdata` is preserved.
+
+### 5. Backup / restore (PGlite data directory)
+
+Copy the data folder while the app is stopped:
+
+```powershell
+# Backup
+Copy-Item -Recurse .\localgrowth_pgdata .\backups\localgrowth-pgdata-YYYYMMDD-HHMMSS
+
+# Restore (app stopped)
+Remove-Item -Recurse -Force .\localgrowth_pgdata
+Copy-Item -Recurse .\backups\localgrowth-pgdata-YYYYMMDD-HHMMSS .\localgrowth_pgdata
+```
+
+> Note: The older `backup.ps1` / `restore.ps1` scripts targeted Docker Postgres dumps and are no longer the primary path.
+
+## Environment variables
+
+See `.env.example`. Core required values for a basic local run:
+
+- `OLLAMA_BASE_URL` / `OLLAMA_MODEL`
+- `APP_URL`
+- `APP_ENCRYPTION_KEY` (generate with `openssl rand -hex 32` before saving integration secrets)
+
+`SQL_*` variables are **legacy / optional** and are not used by the PGlite runtime.

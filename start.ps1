@@ -7,6 +7,7 @@ if (-not (Test-Path $envPath)) {
     Write-Error ".env file not found. Run .\setup.ps1 first."
 }
 
+# Load .env into process environment
 Get-Content $envPath | ForEach-Object {
     $line = $_.Trim()
     if ($line -and -not $line.StartsWith("#") -and $line.Contains("=")) {
@@ -17,36 +18,21 @@ Get-Content $envPath | ForEach-Object {
     }
 }
 
-if (-not $env:SQL_PASSWORD) {
-    Write-Error "SQL_PASSWORD is empty in .env. Set a local database password in .env (or re-run .\setup.ps1 after deleting .env)."
-}
-
-docker info | Out-Null
-if ($LASTEXITCODE -ne 0) {
-    Write-Error "Docker Desktop is not running. Start Docker Desktop and re-run .\start.ps1."
-}
-
-Write-Host "Starting PostgreSQL and Mailpit containers..." -ForegroundColor Cyan
-docker compose up -d
-
-Write-Host "Waiting for PostgreSQL readiness..." -ForegroundColor Cyan
-$retries = 20
-while ($retries -gt 0) {
-    $status = docker inspect --format="{{.State.Health.Status}}" localgrowth_postgres 2>$null
-    if ($status -eq "healthy") {
-        break
+# Optional: start Mailpit if Docker is available and user wants it
+if (Get-Command docker -ErrorAction SilentlyContinue) {
+    docker info 2>$null | Out-Null
+    if ($LASTEXITCODE -eq 0) {
+        Write-Host "Docker available — starting optional Mailpit (email catcher)..." -ForegroundColor DarkGray
+        docker compose up -d mailpit 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "Mailpit: http://localhost:8025" -ForegroundColor DarkGray
+        }
     }
-    Start-Sleep -Seconds 2
-    $retries--
 }
 
-if ($retries -eq 0) {
-    Write-Error "PostgreSQL did not become healthy in time. Check 'docker compose logs postgres'."
-}
+Write-Host "Database: PGlite (./localgrowth_pgdata) — schema & seed run automatically on first start." -ForegroundColor DarkGray
+Write-Host "LocalGrowth OS starting at http://localhost:3000" -ForegroundColor Green
+Write-Host "Default login: admin@localgrowth.os / Admin123!" -ForegroundColor Yellow
+Write-Host "Press Ctrl+C to stop the server." -ForegroundColor DarkGray
 
-Write-Host "Applying database schema..." -ForegroundColor Cyan
-npx drizzle-kit push --config=src/db/drizzle.config.ts
-
-Write-Host "LocalGrowth OS is starting at http://localhost:3000" -ForegroundColor Green
-Write-Host "Mailpit local email inbox available at http://localhost:8025" -ForegroundColor DarkGray
 npm run dev
