@@ -69,11 +69,17 @@ export function KpiMetricCard({
             ? 'text-blue-700'
             : 'text-slate-900';
 
+  const renderedIcon = isValidElement(icon)
+    ? icon
+    : typeof icon === 'function'
+      ? (icon as any)({ className: 'w-4 h-4' })
+      : icon;
+
   return (
     <div className="bg-white border border-slate-200/90 rounded-xl p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
       <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-500">
         <span className="truncate">{label}</span>
-        {icon && <span className="text-slate-400 shrink-0">{icon}</span>}
+        {renderedIcon && <span className="text-slate-400 shrink-0">{renderedIcon}</span>}
       </div>
       <div
         className={`mt-2.5 text-2xl font-bold font-mono tabular-nums tracking-tight ${valueToneClass}`}
@@ -282,7 +288,15 @@ export function ActionMenu({ label = 'Manage', items, compact = false }: ActionM
                   }}
                   className={`w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-left disabled:opacity-40 ${toneClass}`}
                 >
-                  {item.icon && <span className="shrink-0 opacity-80">{item.icon}</span>}
+                  {item.icon && (
+                    <span className="shrink-0 opacity-80">
+                      {isValidElement(item.icon)
+                        ? item.icon
+                        : typeof item.icon === 'function'
+                          ? (item.icon as any)({ className: 'w-4 h-4' })
+                          : item.icon}
+                    </span>
+                  )}
                   <span className="truncate">{item.label}</span>
                 </button>
               </div>
