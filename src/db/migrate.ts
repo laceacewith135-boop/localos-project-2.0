@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { createPool } from './index.ts';
 
 /**
@@ -116,8 +117,7 @@ if (
   process.argv[1] &&
   process.argv[1].endsWith('migrate.ts')
 ) {
-  import('dotenv/config')
-    .then(() => ensureMultiAccountSchema())
+  ensureMultiAccountSchema()
     .then((result) => {
       console.log('Multi-account migration result:', result);
       process.exit(0);
