@@ -58,15 +58,9 @@ export async function migratePlaintextIntegrationSecrets(
 /**
  * Non-destructive, idempotent schema upgrade for existing LocalGrowth OS databases.
  * Preserves all existing organizations, memberships, and tenant records.
+ * Always runs against the active PGlite client (no SQL_* env required).
  */
 export async function ensureMultiAccountSchema(): Promise<{ applied: boolean; reason?: string }> {
-  const hasSqlConfig = Boolean(
-    process.env['SQL_HOST'] || process.env['DATABASE_URL'] || process.env['SQL_DB_NAME'],
-  );
-  if (!hasSqlConfig) {
-    return { applied: false, reason: 'No SQL configuration present in environment.' };
-  }
-
   const pool = createPool();
   try {
     await pool.query(`

@@ -169,9 +169,11 @@ async function startServer() {
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+    // Local SPA still needs unsafe-inline for Vite/React in dev; frame-ancestors tightened.
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self' https: data: blob: ws: wss:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' https: data:; img-src 'self' https: data: blob:; connect-src 'self' https: http: ws: wss:; frame-ancestors *;",
+      "default-src 'self' https: data: blob: ws: wss:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https:; style-src 'self' 'unsafe-inline' https:; font-src 'self' https: data:; img-src 'self' https: data: blob:; connect-src 'self' https: http://127.0.0.1:* http://localhost:* ws: wss:; frame-ancestors 'self';",
     );
     next();
   });
@@ -182,6 +184,7 @@ async function startServer() {
       app: 'LocalGrowth OS',
       phase: 8,
       multiAccount: true,
+      database: 'pglite',
       timestamp: new Date().toISOString(),
     });
   });
